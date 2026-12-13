@@ -28,7 +28,11 @@ import {
   ZoomIn,
   ZoomOut,
   Maximize2,
-  Crop
+  Crop,
+  Calendar,
+  Pencil,
+  TrendingUp,
+  Filter
 } from 'lucide-react';
 import './style.css';
 
@@ -40,16 +44,32 @@ const STORE_CONFIG = {
   pixKey: '+5511941824692',
   merchantName: 'MODA E MAGAZINE',
   merchantCity: 'SAO PAULO',
-
-  // Números de WhatsApp autorizados a acessar a área administrativa (somente dígitos)
   allowedAdminPhones: ['5511941824692', '11941824692']
 };
 
-// Normaliza telefone para formato internacional brasileiro (55 + DDD + Número)
 function normalizePhone(raw) {
   const digits = String(raw || '').replace(/\D/g, '');
   if (!digits) return '';
   return digits.startsWith('55') && digits.length >= 12 ? digits : `55${digits}`;
+}
+
+function getLocalISODate(d = new Date()) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+// Extrai YYYY-MM-DD de pedidos novos (isoDate) ou antigos (string DD/MM/AAAA...)
+function extractOrderISODate(order) {
+  if (order?.isoDate && /^\d{4}-\d{2}-\d{2}$/.test(order.isoDate)) {
+    return order.isoDate;
+  }
+  const match = String(order?.date || '').match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  if (match) {
+    return `${match[3]}-${match[2]}-${match[1]}`;
+  }
+  return getLocalISODate();
 }
 
 // Gera payload Pix Copia e Cola válido (Padrão Banco Central BR Code / EMV)
@@ -139,12 +159,13 @@ function App() {
   const [zoomItem, setZoomItem] = useState(null);
   const [zoomLevel, setZoomLevel] = useState(1);
   const [drawer, setDrawer] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [view, setView] = useState('store');
   const [admin, setAdmin] = useState(() => read('mm_admin', false));
 
   // Estados do Login Admin por Código no WhatsApp (OTP)
   const [adminPhone, setAdminPhone] = useState('');
-  const [otpStep, setOtpStep] = useState('phone'); // 'phone' | 'code'
+  const [otpStep, setOtpStep] = useState('phone');
   const [otpInput, setOtpInput] = useState('');
   const [generatedOtp, setGeneratedOtp] = useState({ code: '', expiresAt: 0, waUrl: '' });
 
@@ -158,10 +179,17 @@ function App() {
   const [rawUploadedImg, setRawUploadedImg] = useState('');
   const [orders, setOrders] = useState(() => read('mm_orders', []));
 
-  // Estados de pagamento e modal pós-compra
+  // Estados de pagamento, edição/exclusão de pagamento e dashboard por data
   const [paymentMethod, setPaymentMethod] = useState('pix');
   const [activeOrderModal, setActiveOrderModal] = useState(null);
   const [copiedPix, setCopiedPix] = useState(false);
+  const [editingPayment, setEditingPayment] = useState(null);
+
+  const todayISO = getLocalISODate();
+  const [periodMode, setPeriodMode] = useState('all'); // 'all' | 'day' | 'month' | 'year'
+  const [filterDay, setFilterDay] = useState(todayISO);
+  const [filterMonth, setFilterMonth] = useState(todayISO.slice(0, 7)); // YYYY-MM
+  const [filterYear, setFilterYear] = useState(todayISO.slice(0, 4));   // YYYY
 
   useEffect(() => localStorage.setItem('mm_products', JSON.stringify(products)), [products]);
   useEffect(() => localStorage.setItem('mm_cart', JSON.stringify(cart)), [cart]);
@@ -215,6 +243,38 @@ function App() {
     [products, category, query]
   );
 
+  // Pedidos filtrados por Dia, Mês ou Ano no Dashboard
+  const filteredOrders = useMemo(() => {
+    return orders.filter(o => {
+      const iso = extractOrderISODate(o);
+      if (periodMode === 'day') return iso === filterDay;
+      if (periodMode === 'month') return iso.startsWith(filterMonth);
+      if (periodMode === 'year') return iso.startsWith(filterYear);
+      return true;
+    });
+  }, [orders, periodMode, filterDay, filterMonth, filterYear]);
+
+  // Métricas consolidadas do Dashboard para o período selecionado
+  const dashboardStats = useMemo(() => {
+    const nonCanceled = filteredOrders.filter(o => o.status !== 'Cancelado');
+    const revenue = nonCanceled.reduce((sum, o) => sum + Number(o.total || 0), 0);
+    const pixTotal = nonCanceled
+      .filter(o => o.paymentMethod === 'pix')
+      .reduce((sum, o) => sum + Number(o.total || 0), 0);
+    const cardTotal = nonCanceled
+      .filter(o => o.paymentMethod !== 'pix')
+      .reduce((sum, o) => sum + Number(o.total || 0), 0);
+    const avgTicket = nonCanceled.length ? revenue / nonCanceled.length : 0;
+
+    return {
+      count: nonCanceled.length,
+      revenue,
+      pixTotal,
+      cardTotal,
+      avgTicket
+    };
+  }, [filteredOrders]);
+
   const total = cart.reduce((s, x) => s + x.price * x.qty, 0);
   const say = t => { setNotice(t); setTimeout(() => setNotice(''), 3200); };
 
@@ -238,7 +298,6 @@ function App() {
     setCart(c => c.map((x, n) => n === i ? { ...x, qty: Math.max(1, Math.min(x.qty + d, products.find(p => p.id === x.id)?.stock || 99)) } : x));
   }
 
-  // Gera o código OTP de 6 dígitos e envia para o WhatsApp autorizado
   function handleSendAdminWhatsAppCode(e) {
     if (e) e.preventDefault();
     const normalized = normalizePhone(adminPhone);
@@ -250,7 +309,7 @@ function App() {
     }
 
     const code = Math.floor(100000 + Math.random() * 900000).toString();
-    const expiresAt = Date.now() + 5 * 60 * 1000; // Válido por 5 minutos
+    const expiresAt = Date.now() + 5 * 60 * 1000;
     const msg = [
       `🔐 *CÓDIGO DE ACESSO ADMIN - MODA & MAGAZINE*`,
       ``,
@@ -297,8 +356,8 @@ function App() {
 
     const paymentText =
       order.paymentMethod === 'pix'
-        ? `💳 *Forma de pagamento:* Pix (${STORE_CONFIG.pixKey})\n📌 *Status:* Aguardando comprovante Pix`
-        : `💳 *Forma de pagamento:* Cartão na loja\n📌 *Status:* Pedido SEPARADO para retirada/pagamento na loja`;
+        ? `💳 *Forma de pagamento:* Pix (${STORE_CONFIG.pixKey})\n📌 *Status:* ${order.status}`
+        : `💳 *Forma de pagamento:* Cartão na loja\n📌 *Status:* ${order.status}`;
 
     const message = [
       `🛍️ *PEDIDO - MODA & MAGAZINE*`,
@@ -327,6 +386,7 @@ function App() {
       return;
     }
 
+    const now = new Date();
     const orderId = 'MM' + Date.now().toString().slice(-6);
     const isPix = paymentMethod === 'pix';
 
@@ -342,12 +402,14 @@ function App() {
 
     const order = {
       id: orderId,
-      date: new Date().toLocaleString('pt-BR'),
+      isoDate: getLocalISODate(now),
+      date: now.toLocaleString('pt-BR'),
       customer,
       items: cart,
       total,
       paymentMethod,
       pixCode,
+      note: '',
       status: isPix ? 'Aguardando Pix' : 'Separado (Pagar na loja)'
     };
 
@@ -366,7 +428,6 @@ function App() {
     setCopiedPix(false);
     setActiveOrderModal(order);
 
-    // No Pix não abre o WhatsApp automaticamente; no Cartão na loja abre para confirmar a separação
     if (!isPix) {
       window.open(buildWhatsAppUrl(order), '_blank', 'noopener,noreferrer');
     }
@@ -381,7 +442,74 @@ function App() {
 
   function updateOrderStatus(orderId, newStatus) {
     setOrders(prev => prev.map(o => (o.id === orderId ? { ...o, status: newStatus } : o)));
-    say('Status do pedido atualizado.');
+    say('Status atualizado.');
+  }
+
+  // Salva edição de pagamento/pedido
+  function handleSavePaymentEdit(e) {
+    e.preventDefault();
+    if (!editingPayment) return;
+    const f = new FormData(e.currentTarget);
+    const newMethod = f.get('paymentMethod');
+    const newTotal = Number(f.get('total'));
+    const newStatus = f.get('status');
+    const newIsoDate = f.get('isoDate');
+    const newNote = String(f.get('note') || '').trim();
+
+    const [yyyy, mm, dd] = newIsoDate.split('-');
+    const formattedDate = yyyy && mm && dd ? `${dd}/${mm}/${yyyy}` : editingPayment.date;
+
+    const updatedPixCode =
+      newMethod === 'pix'
+        ? generatePixPayload({
+            key: STORE_CONFIG.pixKey,
+            name: STORE_CONFIG.merchantName,
+            city: STORE_CONFIG.merchantCity,
+            amount: newTotal,
+            txid: editingPayment.id
+          })
+        : '';
+
+    setOrders(prev =>
+      prev.map(o =>
+        o.id === editingPayment.id
+          ? {
+              ...o,
+              paymentMethod: newMethod,
+              total: newTotal,
+              status: newStatus,
+              isoDate: newIsoDate,
+              date: formattedDate,
+              note: newNote,
+              pixCode: updatedPixCode
+            }
+          : o
+      )
+    );
+
+    setEditingPayment(null);
+    say('Pagamento atualizado com sucesso.');
+  }
+
+  // Exclui pagamento/pedido e devolve os itens ao estoque
+  function handleDeletePayment(order) {
+    if (!window.confirm(`Deseja excluir o pagamento/pedido #${order.id} de ${order.customer.name}? Os itens voltarão ao estoque.`)) {
+      return;
+    }
+
+    if (Array.isArray(order.items) && order.items.length) {
+      setProducts(prev =>
+        prev.map(prod => {
+          const returnedQty = order.items
+            .filter(item => item.id === prod.id)
+            .reduce((sum, item) => sum + Number(item.qty || 0), 0);
+          return returnedQty > 0 ? { ...prod, stock: prod.stock + returnedQty } : prod;
+        })
+      );
+    }
+
+    setOrders(prev => prev.filter(o => o.id !== order.id));
+    say(`Pagamento #${order.id} excluído.`);
   }
 
   function handleImageUpload(e) {
@@ -422,17 +550,17 @@ function App() {
   }
 
   const Header = () => (
-    <header className="header">
-      <button className="icon-btn mobile" onClick={() => setView('menu')} aria-label="Menu"><Menu /></button>
+    <header className="header" style={{ flexWrap: 'wrap', gap: 10 }}>
+      <button className="icon-btn mobile" onClick={() => setMobileMenuOpen(true)} aria-label="Menu"><Menu /></button>
       <button className="brand" onClick={() => { setView('store'); setCategory('Todos'); }}>
         <span className="brandmark">M<span>+</span></span>
         <span>MODA <b>&</b> MAGAZINE<small>ESTILO • ACESSÓRIOS • PAPELARIA</small></span>
       </button>
-      <div className="search">
+      <div className="search" style={{ flex: '1 1 220px', minWidth: 0 }}>
         <Search size={18} />
         <input placeholder="O que você está procurando?" value={query} onChange={e => setQuery(e.target.value)} />
       </div>
-      <nav>
+      <nav style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <button onClick={() => setView('customer')}><User size={18} /> Minha conta</button>
         <button onClick={() => setDrawer(true)}>
           <ShoppingBag size={18} /> Sacola <b className="count">{cart.reduce((s, x) => s + x.qty, 0)}</b>
@@ -445,12 +573,39 @@ function App() {
     <>
       <Header />
 
+      {/* MENU MOBILE RESPONSIVO */}
+      {mobileMenuOpen && (
+        <div className="drawer-bg" onClick={() => setMobileMenuOpen(false)}>
+          <aside className="drawer" onClick={e => e.stopPropagation()} style={{ width: 'min(85vw, 320px)' }}>
+            <div className="drawer-head">
+              <h2>Menu</h2>
+              <button onClick={() => setMobileMenuOpen(false)}><X /></button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <button className="add-btn" onClick={() => { setView('store'); setMobileMenuOpen(false); }}>Loja</button>
+              <button className="add-btn" onClick={() => { setView('customer'); setMobileMenuOpen(false); }}>Minha conta</button>
+              <button className="add-btn" onClick={() => { setView('orders'); setMobileMenuOpen(false); }}>Meus pedidos</button>
+              <button
+                className="add-btn"
+                onClick={() => {
+                  setOtpStep('phone');
+                  setView(admin ? 'admin' : 'adminLogin');
+                  setMobileMenuOpen(false);
+                }}
+              >
+                Área administrativa
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
       {view === 'store' && (
         <>
-          <div className="hero">
+          <div className="hero" style={{ padding: 'clamp(20px, 5vw, 48px)', gap: 'clamp(16px, 4vw, 36px)' }}>
             <div>
               <span className="eyebrow">NOVIDADES E OFERTAS</span>
-              <h1>Seu estilo.<br /><em>Suas escolhas.</em></h1>
+              <h1 style={{ fontSize: 'clamp(1.8rem, 5vw, 3.2rem)' }}>Seu estilo.<br /><em>Suas escolhas.</em></h1>
               <p>Moda, acessórios e papelaria para todos os momentos.</p>
               <button className="yellow-btn" onClick={() => document.getElementById('catalogo').scrollIntoView({ behavior: 'smooth' })}>
                 Explorar produtos <span>→</span>
@@ -463,14 +618,14 @@ function App() {
             </div>
           </div>
 
-          <section className="benefits">
+          <section className="benefits" style={{ flexWrap: 'wrap', gap: 10, padding: '14px clamp(12px, 4vw, 32px)' }}>
             <span>✓ Pix instantâneo</span>
             <span>✓ Cartão na loja (pedido separado)</span>
             <span>✓ Visualização adaptada a qualquer tela</span>
           </section>
 
-          <main id="catalogo" className="catalog">
-            <div className="section-head">
+          <main id="catalogo" className="catalog" style={{ padding: 'clamp(16px, 4vw, 36px)' }}>
+            <div className="section-head" style={{ flexWrap: 'wrap', gap: 10 }}>
               <div>
                 <span className="eyebrow purple">ESCOLHA O SEU FAVORITO</span>
                 <h2>Encontre o que combina com você</h2>
@@ -478,7 +633,7 @@ function App() {
               <span className="muted">{filtered.length} produtos</span>
             </div>
 
-            <div className="chips">
+            <div className="chips" style={{ flexWrap: 'wrap', gap: 8 }}>
               {categories.map(c => (
                 <button className={category === c ? 'chip active' : 'chip'} onClick={() => setCategory(c)} key={c}>{c}</button>
               ))}
@@ -488,7 +643,7 @@ function App() {
               className="products"
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 240px), 1fr))',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 230px), 1fr))',
                 gap: 'clamp(12px, 2vw, 20px)'
               }}
             >
@@ -558,7 +713,7 @@ function App() {
       )}
 
       {view === 'customer' && (
-        <main className="panel narrow" style={{ width: 'min(100%, 520px)', margin: '24px auto', padding: 'clamp(16px, 4vw, 28px)' }}>
+        <main className="panel narrow" style={{ width: 'min(94%, 520px)', margin: '24px auto', padding: 'clamp(16px, 4vw, 28px)' }}>
           <button className="back" onClick={() => setView('store')}><ArrowLeft size={16} /> Voltar à loja</button>
           <h2>Minha conta</h2>
           {customer ? (
@@ -592,7 +747,7 @@ function App() {
       )}
 
       {view === 'orders' && (
-        <main className="panel" style={{ width: 'min(100%, 920px)', margin: '24px auto', padding: 'clamp(16px, 4vw, 28px)' }}>
+        <main className="panel" style={{ width: 'min(94%, 920px)', margin: '24px auto', padding: 'clamp(16px, 4vw, 28px)' }}>
           <button className="back" onClick={() => setView('store')}><ArrowLeft size={16} /> Voltar à loja</button>
           <h2>Meus pedidos</h2>
           {orders.filter(o => customer && o.customer.email === customer.email).map(o => (
@@ -601,7 +756,7 @@ function App() {
               <span>{o.date}</span>
               <span>{o.paymentMethod === 'pix' ? 'Pix' : 'Cartão na loja'}</span>
               <span>{money(o.total)}</span>
-              <span style={{ fontWeight: 600, color: o.status.includes('Separado') ? '#2e7d32' : '#6a1b9a' }}>{o.status}</span>
+              <span style={{ fontWeight: 600, color: o.status.includes('Separado') || o.status.includes('Pago') ? '#2e7d32' : '#6a1b9a' }}>{o.status}</span>
               <button className="add-btn" style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => setActiveOrderModal(o)}>
                 Ver pagamento / opção WhatsApp
               </button>
@@ -615,7 +770,7 @@ function App() {
 
       {/* LOGIN ADMINISTRATIVO POR CÓDIGO NO WHATSAPP */}
       {view === 'adminLogin' && (
-        <main className="panel narrow" style={{ width: 'min(100%, 480px)', margin: '24px auto', padding: 'clamp(16px, 4vw, 28px)' }}>
+        <main className="panel narrow" style={{ width: 'min(94%, 480px)', margin: '24px auto', padding: 'clamp(16px, 4vw, 28px)' }}>
           <button className="back" onClick={() => setView('store')}><ArrowLeft size={16} /> Voltar à loja</button>
           <div className="admin-mark"><ShieldCheck size={30} /></div>
           <h2>Área administrativa</h2>
@@ -713,59 +868,244 @@ function App() {
         </main>
       )}
 
+      {/* PAINEL ADMINISTRATIVO + DASHBOARD DIA / MÊS / ANO */}
       {view === 'admin' && admin && (
-        <main className="admin" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))' }}>
-          <aside>
+        <main className="admin" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'stretch' }}>
+          <aside style={{ flex: '1 1 220px', minWidth: 200 }}>
             <div className="admin-logo">M+ <b>ADMIN</b></div>
-            <button className="side-active"><LayoutDashboard size={17} /> Visão geral</button>
+            <button className="side-active"><LayoutDashboard size={17} /> Dashboard & Gestão</button>
             <button onClick={() => setEditing({})}><Plus size={17} /> Novo produto</button>
             <button onClick={() => setView('store')}><ShoppingBag size={17} /> Ver loja</button>
             <button onClick={() => { setAdmin(false); setView('store'); }}><LogOut size={17} /> Sair</button>
           </aside>
-          <section className="admin-content" style={{ padding: 'clamp(14px, 3vw, 28px)', minWidth: 0 }}>
+
+          <section className="admin-content" style={{ flex: '999 1 320px', padding: 'clamp(14px, 3vw, 28px)', minWidth: 0 }}>
             <div className="admin-top" style={{ flexWrap: 'wrap', gap: 12 }}>
               <div>
-                <span className="eyebrow purple">PAINEL DE CONTROLE</span>
+                <span className="eyebrow purple">DASHBOARD FINANCEIRO E OPERACIONAL</span>
                 <h2>Olá, administrador</h2>
               </div>
               <button className="primary small" onClick={() => setEditing({})}><Plus size={16} /> Novo produto</button>
             </div>
-            <div className="stats" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
-              <div><Package /><small>Produtos</small><b>{products.length}</b></div>
-              <div><ShoppingBag /><small>Pedidos</small><b>{orders.length}</b></div>
-              <div><Tag /><small>Itens em estoque</small><b>{products.reduce((s, p) => s + p.stock, 0)}</b></div>
-              <div><CheckCircle2 /><small>Vendas registradas</small><b>{money(orders.reduce((s, o) => s + o.total, 0))}</b></div>
+
+            {/* BARRA DE CONSULTA POR DIA, MÊS E ANO */}
+            <div
+              style={{
+                background: '#fff',
+                border: '1px solid #e6e6ef',
+                borderRadius: 14,
+                padding: 'clamp(12px, 2.5vw, 18px)',
+                marginBottom: 18,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 12
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14 }}>
+                  <Filter size={16} color="#6a1b9a" />
+                  <span>Consulta de Vendas e Pagamentos</span>
+                </div>
+
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {[
+                    { id: 'all', label: 'Todos' },
+                    { id: 'day', label: 'Por Dia' },
+                    { id: 'month', label: 'Por Mês' },
+                    { id: 'year', label: 'Por Ano' }
+                  ].map(tab => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setPeriodMode(tab.id)}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: 8,
+                        border: '1px solid #d5d5e0',
+                        background: periodMode === tab.id ? '#6a1b9a' : '#f8f8fc',
+                        color: periodMode === tab.id ? '#fff' : '#222',
+                        fontWeight: 600,
+                        fontSize: 13,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {periodMode !== 'all' && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <Calendar size={16} color="#6a1b9a" />
+                  {periodMode === 'day' && (
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
+                      Selecione o dia:
+                      <input
+                        type="date"
+                        value={filterDay}
+                        onChange={e => setFilterDay(e.target.value)}
+                        style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #ccc' }}
+                      />
+                    </label>
+                  )}
+
+                  {periodMode === 'month' && (
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
+                      Selecione o mês:
+                      <input
+                        type="month"
+                        value={filterMonth}
+                        onChange={e => setFilterMonth(e.target.value)}
+                        style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #ccc' }}
+                      />
+                    </label>
+                  )}
+
+                  {periodMode === 'year' && (
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
+                      Selecione o ano:
+                      <input
+                        type="number"
+                        min="2020"
+                        max="2099"
+                        value={filterYear}
+                        onChange={e => setFilterYear(e.target.value)}
+                        style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #ccc', width: 100 }}
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
+
+              {/* CARDS DO DASHBOARD PARA O PERÍODO */}
+              <div
+                className="stats"
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                  gap: 10,
+                  marginTop: 4
+                }}
+              >
+                <div>
+                  <TrendingUp />
+                  <small>Faturamento (período)</small>
+                  <b>{money(dashboardStats.revenue)}</b>
+                </div>
+                <div>
+                  <ShoppingBag />
+                  <small>Pagamentos / Pedidos</small>
+                  <b>{dashboardStats.count}</b>
+                </div>
+                <div>
+                  <QrCode />
+                  <small>Total em Pix</small>
+                  <b>{money(dashboardStats.pixTotal)}</b>
+                </div>
+                <div>
+                  <CreditCard />
+                  <small>Cartão na loja</small>
+                  <b>{money(dashboardStats.cardTotal)}</b>
+                </div>
+                <div>
+                  <CheckCircle2 />
+                  <small>Ticket médio</small>
+                  <b>{money(dashboardStats.avgTicket)}</b>
+                </div>
+                <div>
+                  <Package />
+                  <small>Itens em estoque</small>
+                  <b>{products.reduce((s, p) => s + p.stock, 0)}</b>
+                </div>
+              </div>
             </div>
 
-            <h3 className="orders-title">Pedidos e Separação</h3>
-            {!orders.length && <p className="muted" style={{ marginBottom: 20 }}>Nenhum pedido recebido ainda.</p>}
-            {orders.map(o => (
+            {/* LISTA DE PAGAMENTOS / PEDIDOS COM EDITAR E EXCLUIR */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+              <h3 className="orders-title" style={{ margin: 0 }}>Pagamentos e Pedidos ({filteredOrders.length})</h3>
+            </div>
+
+            {!filteredOrders.length && (
+              <p className="muted" style={{ marginBottom: 20 }}>
+                Nenhum pagamento ou pedido encontrado para o filtro selecionado.
+              </p>
+            )}
+
+            {filteredOrders.map(o => (
               <div className="order" key={o.id} style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', flexWrap: 'wrap', gap: 8 }}>
                   <div>
-                    <b>#{o.id}</b> — <span>{o.customer.name}</span> {o.customer.phone && <small>({o.customer.phone})</small>}
+                    <b>#{o.id}</b> — <span>{o.customer?.name || 'Cliente'}</span>{' '}
+                    {o.customer?.phone && <small>({o.customer.phone})</small>}
+                    <div style={{ fontSize: 12, color: '#666' }}>Data: {o.date}</div>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <b>{money(o.total)}</b>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <b style={{ fontSize: 15 }}>{money(o.total)}</b>
+
                     <select
                       value={o.status}
                       onChange={e => updateOrderStatus(o.id, e.target.value)}
-                      style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #ccc', fontWeight: 600 }}
+                      style={{ padding: '5px 8px', borderRadius: 6, border: '1px solid #ccc', fontWeight: 600, fontSize: 12 }}
                     >
                       <option value="Aguardando Pix">Aguardando Pix</option>
                       <option value="Pix Pago - Separado">Pix Pago - Separado</option>
                       <option value="Separado (Pagar na loja)">Separado (Pagar na loja)</option>
-                      <option value="Entregue / Concluído">Entregue / Concluído</option>
+                      <option value="Pago na Loja - Concluído">Pago na Loja - Concluído</option>
+                      <option value="Cancelado">Cancelado</option>
                     </select>
+
+                    <button
+                      type="button"
+                      onClick={() => setEditingPayment(o)}
+                      title="Editar pagamento"
+                      style={{
+                        padding: '5px 9px',
+                        borderRadius: 6,
+                        border: '1px solid #ccc',
+                        background: '#fff',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        fontSize: 12,
+                        fontWeight: 600
+                      }}
+                    >
+                      <Pencil size={13} /> Editar
+                    </button>
+
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={() => handleDeletePayment(o)}
+                      title="Excluir pagamento"
+                      style={{
+                        padding: '5px 9px',
+                        borderRadius: 6,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        fontSize: 12,
+                        fontWeight: 600
+                      }}
+                    >
+                      <Trash2 size={13} /> Excluir
+                    </button>
                   </div>
                 </div>
+
                 <small style={{ color: '#555' }}>
-                  Pagamento: <b>{o.paymentMethod === 'pix' ? 'Pix' : 'Cartão na loja'}</b> • Itens: {o.items.map(i => `${i.qty}x ${i.name} (${i.color}/${i.size})`).join(', ')}
+                  Pagamento: <b>{o.paymentMethod === 'pix' ? 'Pix' : 'Cartão na loja'}</b> • Itens:{' '}
+                  {(o.items || []).map(i => `${i.qty}x ${i.name} (${i.color}/${i.size})`).join(', ')}
+                  {o.note ? ` • Obs: ${o.note}` : ''}
                 </small>
               </div>
             ))}
 
-            <div className="table-head" style={{ marginTop: 24 }}>
+            <div className="table-head" style={{ marginTop: 26 }}>
               <h3>Produtos cadastrados</h3>
               <span>{products.length} itens</span>
             </div>
@@ -789,7 +1129,92 @@ function App() {
         </main>
       )}
 
-      {/* MODAL DE CADASTRO / EDIÇÃO COM ZOOM E ENQUADRAMENTO PADRÃO */}
+      {/* MODAL DE EDIÇÃO DE PAGAMENTO / PEDIDO */}
+      {editingPayment && (
+        <div className="modal-bg" onClick={() => setEditingPayment(null)} style={{ padding: 12 }}>
+          <form
+            className="modal form"
+            onSubmit={handleSavePaymentEdit}
+            onClick={e => e.stopPropagation()}
+            style={{ width: 'min(100%, 460px)', maxHeight: '92dvh', overflowY: 'auto' }}
+          >
+            <button type="button" className="close" onClick={() => setEditingPayment(null)}><X /></button>
+            <h2>Editar Pagamento #{editingPayment.id}</h2>
+            <p className="muted" style={{ marginTop: -6 }}>
+              Cliente: <b>{editingPayment.customer?.name}</b>
+            </p>
+
+            <label>
+              Forma de pagamento
+              <select name="paymentMethod" defaultValue={editingPayment.paymentMethod || 'pix'}>
+                <option value="pix">Pix ({STORE_CONFIG.pixKey})</option>
+                <option value="card_store">Cartão (Pagar na loja)</option>
+              </select>
+            </label>
+
+            <div className="two">
+              <label>
+                Valor (R$)
+                <input
+                  name="total"
+                  type="number"
+                  step="0.01"
+                  required
+                  defaultValue={Number(editingPayment.total || 0).toFixed(2)}
+                />
+              </label>
+
+              <label>
+                Data do pagamento
+                <input
+                  name="isoDate"
+                  type="date"
+                  required
+                  defaultValue={extractOrderISODate(editingPayment)}
+                />
+              </label>
+            </div>
+
+            <label>
+              Status do pagamento / separação
+              <select name="status" defaultValue={editingPayment.status}>
+                <option value="Aguardando Pix">Aguardando Pix</option>
+                <option value="Pix Pago - Separado">Pix Pago - Separado</option>
+                <option value="Separado (Pagar na loja)">Separado (Pagar na loja)</option>
+                <option value="Pago na Loja - Concluído">Pago na Loja - Concluído</option>
+                <option value="Cancelado">Cancelado</option>
+              </select>
+            </label>
+
+            <label>
+              Observação (opcional)
+              <input
+                name="note"
+                placeholder="Ex: Pago metade no Pix e metade no cartão..."
+                defaultValue={editingPayment.note || ''}
+              />
+            </label>
+
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+              <button type="submit" className="primary" style={{ flex: 1 }}>Salvar alterações</button>
+              <button
+                type="button"
+                className="danger"
+                onClick={() => {
+                  const target = editingPayment;
+                  setEditingPayment(null);
+                  handleDeletePayment(target);
+                }}
+                style={{ padding: '10px 14px', borderRadius: 10, cursor: 'pointer', fontWeight: 600 }}
+              >
+                Excluir pagamento
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL DE CADASTRO / EDIÇÃO DE PRODUTO COM ZOOM E ENQUADRAMENTO */}
       {editing && (
         <div className="modal-bg" style={{ padding: 12 }}>
           <form className="modal form" onSubmit={saveProduct} style={{ width: 'min(100%, 540px)', maxHeight: '92dvh', overflowY: 'auto' }}>
@@ -1037,7 +1462,7 @@ function App() {
         </div>
       )}
 
-      {/* MODAL PÓS-COMPRA: PIX COPIA E COLA (SEM ABRIR WHATSAPP) OU SEPARADO NA LOJA */}
+      {/* MODAL PÓS-COMPRA */}
       {activeOrderModal && (
         <div className="modal-bg" onClick={() => setActiveOrderModal(null)} style={{ padding: 12 }}>
           <div className="modal" onClick={e => e.stopPropagation()} style={{ width: 'min(100%, 440px)', maxHeight: '92dvh', overflowY: 'auto' }}>
