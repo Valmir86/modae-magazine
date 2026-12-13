@@ -37,8 +37,8 @@ const STORE_CONFIG = {
   merchantName: 'MODA E MAGAZINE', // Máx. 25 caracteres, sem acentos
   merchantCity: 'SAO PAULO',       // Máx. 15 caracteres, sem acentos
 
-  // E-mails autorizados a entrar na área administrativa
-  allowedAdmins: ['admin@modamagazine.com'],
+ // E-mails autorizados a entrar na área administrativa
+  allowedAdmins: ['valmir.pereira86@hotmail.com'],
 
   // Configuração do EmailJS (Service ID já preenchido)
   emailjs: {
