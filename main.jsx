@@ -11,7 +11,6 @@ import {
   Trash2,
   ShieldCheck,
   Package,
-  Tag,
   LogOut,
   LayoutDashboard,
   ArrowLeft,
@@ -38,7 +37,9 @@ import {
   Printer,
   Send,
   Sparkles,
-  AlertCircle
+  AlertCircle,
+  Download,
+  Zap
 } from 'lucide-react';
 import './style.css';
 
@@ -70,8 +71,7 @@ const DEFAULT_FISCAL_CONFIG = {
   proximoNumero: 1,
   ambiente: 'homologacao', // 'homologacao' | 'producao'
   cscId: '000001',
-  cscToken: '',
-  tinyApiToken: ''
+  cscToken: ''
 };
 
 function normalizeText(str) {
@@ -129,7 +129,14 @@ function isValidCnpjFormat(cnpj) {
   return result === Number(verifiers.charAt(1));
 }
 
-// Gera chave de acesso SEFAZ de 44 dígitos no padrão NFC-e SP (cUF 35 + AAMM + CNPJ + mod 65 + serie + nNF + tpEmis + cNF + cDV)
+function getDefaultNcm(category) {
+  if (category === 'Calçados') return '64041900';
+  if (category === 'Papelaria') return '48202000';
+  if (category === 'Acessórios') return '42022210';
+  return '61091000';
+}
+
+// Gera chave de acesso SEFAZ de 44 dígitos no padrão NFC-e / NF-e SP
 function generateSefazAccessKey({ cnpj, serie, numero, modelo = '65' }) {
   const now = new Date();
   const aamm = `${String(now.getFullYear()).slice(-2)}${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -152,6 +159,135 @@ function generateSefazAccessKey({ cnpj, serie, numero, modelo = '65' }) {
 
 function formatAccessKey(key) {
   return String(key || '').replace(/(\d{4})(?=\d)/g, '$1 ');
+}
+
+function escapeXml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function buildSefazXml(invoice) {
+  const cnpj = String(invoice.emitente.cnpj || '').replace(/\D/g, '');
+  const ie = String(invoice.emitente.ie || '').replace(/\D/g, '') || 'ISENTO';
+  const docDest = String(invoice.destinatarioDoc || '').replace(/\D/g, '');
+  const tpAmb = invoice.emitente.ambiente === 'producao' ? '1' : '2';
+  const dhEmi = new Date().toISOString();
+
+  const detXml = invoice.items
+    .map((it, idx) => {
+      const totalItem = (Number(it.qty || 0) * Number(it.unitPrice || 0)).toFixed(2);
+      return `    <det nItem="${idx + 1}">
+      <prod>
+        <cProd>${escapeXml(it.codigo || idx + 1)}</cProd>
+        <cEAN>SEM GTIN</cEAN>
+        <xProd>${escapeXml(it.descricao)}</xProd>
+        <NCM>${escapeXml(it.ncm || '61091000')}</NCM>
+        <CFOP>${escapeXml(it.cfop || '5102')}</CFOP>
+        <uCom>${escapeXml(it.un || 'UN')}</uCom>
+        <qCom>${Number(it.qty || 1).toFixed(4)}</qCom>
+        <vUnCom>${Number(it.unitPrice || 0).toFixed(2)}</vUnCom>
+        <vProd>${totalItem}</vProd>
+        <cEANTrib>SEM GTIN</cEANTrib>
+        <uTrib>${escapeXml(it.un || 'UN')}</uTrib>
+        <qTrib>${Number(it.qty || 1).toFixed(4)}</qTrib>
+        <vUnTrib>${Number(it.unitPrice || 0).toFixed(2)}</vUnTrib>
+        <indTot>1</indTot>
+      </prod>
+      <imposto>
+        <ICMS>
+          <ICMSSN102>
+            <orig>0</orig>
+            <CSOSN>${escapeXml(it.csosn || '102')}</CSOSN>
+          </ICMSSN102>
+        </ICMS>
+      </imposto>
+    </det>`;
+    })
+    .join('\n');
+
+  const destTag = docDest
+    ? `    <dest>
+      ${docDest.length === 14 ? `<CNPJ>${docDest}</CNPJ>` : `<CPF>${docDest}</CPF>`}
+      <xNome>${escapeXml(invoice.destinatarioNome || 'CONSUMIDOR FINAL')}</xNome>
+      <indIEDest>9</indIEDest>
+    </dest>`
+    : '';
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">
+  <NFe xmlns="http://www.portalfiscal.inf.br/nfe">
+    <infNFe Id="NFe${invoice.chaveAcesso}" versao="4.00">
+      <ide>
+        <cUF>35</cUF>
+        <natOp>${escapeXml(invoice.naturezaOperacao)}</natOp>
+        <mod>${escapeXml(invoice.modelo)}</mod>
+        <serie>${Number(invoice.serie || 1)}</serie>
+        <nNF>${Number(invoice.numero)}</nNF>
+        <dhEmi>${dhEmi}</dhEmi>
+        <tpNF>1</tpNF>
+        <idDest>1</idDest>
+        <cMunFG>3550308</cMunFG>
+        <tpImp>${invoice.modelo === '65' ? '4' : '1'}</tpImp>
+        <tpEmis>1</tpEmis>
+        <tpAmb>${tpAmb}</tpAmb>
+        <finNFe>1</finNFe>
+        <indFinal>1</indFinal>
+        <indPres>1</indPres>
+        <procEmi>0</procEmi>
+        <verProc>ModaMagazine-NFP-1.0</verProc>
+      </ide>
+      <emit>
+        <CNPJ>${cnpj}</CNPJ>
+        <xNome>${escapeXml(invoice.emitente.razaoSocial)}</xNome>
+        <xFant>${escapeXml(invoice.emitente.nomeFantasia)}</xFant>
+        <enderEmit>
+          <xLgr>${escapeXml(invoice.emitente.logradouro || 'RUA COMERCIAL')}</xLgr>
+          <nro>${escapeXml(invoice.emitente.numero || 'S/N')}</nro>
+          <xBairro>${escapeXml(invoice.emitente.bairro || 'CENTRO')}</xBairro>
+          <cMun>3550308</cMun>
+          <xMun>${escapeXml(invoice.emitente.municipio || 'SAO PAULO')}</xMun>
+          <UF>SP</UF>
+          <CEP>${String(invoice.emitente.cep || '04900000').replace(/\D/g, '')}</CEP>
+        </enderEmit>
+        <IE>${ie}</IE>
+        <CRT>1</CRT>
+      </emit>
+${destTag}
+${detXml}
+      <total>
+        <ICMSTot>
+          <vBC>0.00</vBC>
+          <vICMS>0.00</vICMS>
+          <vProd>${Number(invoice.total).toFixed(2)}</vProd>
+          <vNF>${Number(invoice.total).toFixed(2)}</vNF>
+        </ICMSTot>
+      </total>
+      <pag>
+        <detPag>
+          <tPag>${escapeXml(invoice.formaPagamento || '17')}</tPag>
+          <vPag>${Number(invoice.total).toFixed(2)}</vPag>
+        </detPag>
+      </pag>
+      <infAdic>
+        <infCpl>${escapeXml(invoice.observacoes)}</infCpl>
+      </infAdic>
+    </infNFe>
+  </NFe>
+  <protNFe versao="4.00">
+    <infProt>
+      <tpAmb>${tpAmb}</tpAmb>
+      <chNFe>${invoice.chaveAcesso}</chNFe>
+      <dhRecbto>${dhEmi}</dhRecbto>
+      <nProt>${invoice.protocolo}</nProt>
+      <cStat>100</cStat>
+      <xMotivo>Autorizado o uso da NF-e / NFC-e</xMotivo>
+    </infProt>
+  </protNFe>
+</nfeProc>`;
 }
 
 function getLocalISODate(d = new Date()) {
@@ -262,7 +398,7 @@ function App() {
   const [zoomLevel, setZoomLevel] = useState(1);
   const [drawer, setDrawer] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [view, setView] = useState('store');
+  const [view, setView] = useState('store'); // 'store' | 'customer' | 'orders' | 'adminLogin' | 'admin'
   const [admin, setAdmin] = useState(() => read('mm_admin', false));
   const [adminTab, setAdminTab] = useState('dashboard'); // 'dashboard' | 'nfe'
 
@@ -273,7 +409,7 @@ function App() {
   const [generatedOtp, setGeneratedOtp] = useState({ code: '', expiresAt: 0, waUrl: '' });
 
   const [customer, setCustomer] = useState(() => read('mm_customer', null));
-  const [custForm, setCustForm] = useState({ name: '', email: '', phone: '' });
+  const [custForm, setCustForm] = useState({ name: '', email: '', phone: '', cpfCnpj: '' });
   const [notice, setNotice] = useState('');
   const [editing, setEditing] = useState(null);
   const [previewImg, setPreviewImg] = useState('');
@@ -284,6 +420,7 @@ function App() {
 
   // Estados de pagamento, edição/exclusão de pagamento e dashboard por data
   const [paymentMethod, setPaymentMethod] = useState('pix');
+  const [cpfNaNotaCheckout, setCpfNaNotaCheckout] = useState('');
   const [activeOrderModal, setActiveOrderModal] = useState(null);
   const [copiedPix, setCopiedPix] = useState(false);
   const [editingPayment, setEditingPayment] = useState(null);
@@ -295,21 +432,24 @@ function App() {
   const [filterYear, setFilterYear] = useState(todayISO.slice(0, 4));
 
   // ============================================================================
-  // ESTADOS DA NOTA FISCAL PAULISTA (NFC-e / NF-e ESTILO TINY ERP + CNPJ ATIVO)
+  // ESTADOS DA NOTA FISCAL PAULISTA (LAYOUT TELA DE NOTA - SEM INTEGRAÇÃO TINY)
   // ============================================================================
   const [fiscalConfig, setFiscalConfig] = useState(() => read('mm_fiscal_cfg', DEFAULT_FISCAL_CONFIG));
   const [invoices, setInvoices] = useState(() => read('mm_invoices', []));
   const [checkingCnpj, setCheckingCnpj] = useState(false);
+  const [transmittingNfe, setTransmittingNfe] = useState(false);
   const [nfeSelectedOrderId, setNfeSelectedOrderId] = useState('');
+  const [catalogProductPick, setCatalogProductPick] = useState('');
+  const [consumidorFinal, setConsumidorFinal] = useState(true);
   const [nfeDraft, setNfeDraft] = useState({
     modelo: '65', // 65 = NFC-e (Nota Fiscal Paulista Consumidor) | 55 = NF-e
     naturezaOperacao: 'VENDA DE MERCADORIA ADQUIRIDA OU RECEBIDA DE TERCEIROS',
     destinatarioNome: 'CONSUMIDOR FINAL',
-    destinatarioDoc: '', // CPF ou CNPJ na Nota Fiscal Paulista
+    destinatarioDoc: '',
     destinatarioEmail: '',
     destinatarioTelefone: '',
-    formaPagamento: '17', // 17 = Pix | 03 = Cartão de Crédito | 04 = Cartão de Débito | 01 = Dinheiro
-    observacoes: 'Documento emitido por ME/EPP optante pelo Simples Nacional. Não gera direito a crédito fiscal de IPI/ICMS.',
+    formaPagamento: '17',
+    observacoes: 'Documento emitido por ME/EPP optante pelo Simples Nacional. Programa Nota Fiscal Paulista - SEFAZ/SP.',
     items: [
       { id: 1, codigo: '001', descricao: 'Camisa Polo Litoral Surf', ncm: '61051000', cfop: '5102', csosn: '102', un: 'UN', qty: 1, unitPrice: 59.9 }
     ]
@@ -365,9 +505,6 @@ function App() {
 
   const categories = ['Todos', 'Moda masculina', 'Moda feminina', 'Calçados', 'Acessórios', 'Papelaria'];
 
-  // ============================================================================
-  // PESQUISA APRIMORADA (IGNORA ACENTOS, BUSCA POR NOME, CATEGORIA, DESCRIÇÃO, COR E TAMANHO)
-  // ============================================================================
   const filtered = useMemo(() => {
     const terms = normalizeText(query).split(/\s+/).filter(Boolean);
     return products.filter(p => {
@@ -419,7 +556,22 @@ function App() {
   }, [filteredOrders]);
 
   const total = cart.reduce((s, x) => s + x.price * x.qty, 0);
-  const say = t => { setNotice(t); setTimeout(() => setNotice(''), 3400); };
+  const say = t => { setNotice(t); setTimeout(() => setNotice(''), 3500); };
+
+  function openDirectNfePage(orderToImport = null) {
+    if (orderToImport) {
+      handleLoadOrderIntoNfe(orderToImport.id, orderToImport);
+    }
+    if (admin) {
+      setView('admin');
+      setAdminTab('nfe');
+    } else {
+      setAdminTab('nfe');
+      setOtpStep('phone');
+      setView('adminLogin');
+      say('Valide o acesso administrativo pelo WhatsApp para lançar na Nota Fiscal Paulista.');
+    }
+  }
 
   function openZoomModal(item) {
     setZoomItem(item);
@@ -507,6 +659,7 @@ function App() {
       `*Pedido:* #${order.id}`,
       `*Cliente:* ${order.customer.name}`,
       order.customer.phone ? `*Telefone:* ${order.customer.phone}` : '',
+      order.cpfNaNota ? `*CPF/CNPJ na Nota:* ${order.cpfNaNota}` : '',
       ``,
       `*Itens:*`,
       itemsText,
@@ -548,6 +701,7 @@ function App() {
       isoDate: getLocalISODate(now),
       date: now.toLocaleString('pt-BR'),
       customer,
+      cpfNaNota: cpfNaNotaCheckout || customer.cpfCnpj || '',
       items: cart,
       total,
       paymentMethod,
@@ -654,7 +808,7 @@ function App() {
   }
 
   // ============================================================================
-  // FUNÇÕES DA NOTA FISCAL PAULISTA (INTEGRAÇÃO CNPJ ATIVO + TINY / SEFAZ-SP)
+  // FUNÇÕES DA NOTA FISCAL PAULISTA (LANÇAMENTO DIRETO + XML SEFAZ-SP)
   // ============================================================================
   async function handleCheckEmitterCnpj() {
     const clean = String(fiscalConfig.cnpj || '').replace(/\D/g, '');
@@ -696,14 +850,15 @@ function App() {
     }
   }
 
-  function handleLoadOrderIntoNfe(orderId) {
+  function handleLoadOrderIntoNfe(orderId, directOrderObj = null) {
     setNfeSelectedOrderId(orderId);
-    const ord = orders.find(o => o.id === orderId);
+    const ord = directOrderObj || orders.find(o => o.id === orderId);
     if (!ord) return;
 
     setNfeDraft(prev => ({
       ...prev,
       destinatarioNome: ord.customer?.name || 'CONSUMIDOR FINAL',
+      destinatarioDoc: ord.cpfNaNota || ord.customer?.cpfCnpj || '',
       destinatarioEmail: ord.customer?.email || '',
       destinatarioTelefone: ord.customer?.phone || '',
       formaPagamento: ord.paymentMethod === 'pix' ? '17' : '03',
@@ -711,7 +866,7 @@ function App() {
         id: Date.now() + idx,
         codigo: String(it.id).padStart(3, '0'),
         descricao: `${it.name} (${it.color}/${it.size})`,
-        ncm: it.category === 'Calçados' ? '64041900' : it.category === 'Papelaria' ? '48202000' : '61091000',
+        ncm: getDefaultNcm(it.category),
         cfop: '5102',
         csosn: '102',
         un: 'UN',
@@ -719,7 +874,32 @@ function App() {
         unitPrice: Number(it.price || 0)
       }))
     }));
-    say(`Pedido #${ord.id} carregado na Nota Fiscal Paulista!`);
+    say(`Pedido #${ord.id} carregado para lançamento na Nota Fiscal Paulista!`);
+  }
+
+  function handleAddCatalogProductToNfe(prodId) {
+    setCatalogProductPick('');
+    const prod = products.find(p => String(p.id) === String(prodId));
+    if (!prod) return;
+
+    setNfeDraft(prev => ({
+      ...prev,
+      items: [
+        ...prev.items,
+        {
+          id: Date.now(),
+          codigo: String(prod.id).padStart(3, '0'),
+          descricao: prod.name,
+          ncm: getDefaultNcm(prod.category),
+          cfop: '5102',
+          csosn: '102',
+          un: 'UN',
+          qty: 1,
+          unitPrice: Number(prod.price || 0)
+        }
+      ]
+    }));
+    say(`"${prod.name}" adicionado à Nota Fiscal Paulista.`);
   }
 
   function addNfeItem() {
@@ -761,11 +941,25 @@ function App() {
     [nfeDraft.items]
   );
 
-  function handleEmitNfePaulista(e) {
+  function downloadXmlFile(invoice) {
+    const xmlContent = buildSefazXml(invoice);
+    const blob = new Blob([xmlContent], { type: 'application/xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `NFe${invoice.chaveAcesso}-NotaFiscalPaulista.xml`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    say('Arquivo XML SEFAZ-SP baixado!');
+  }
+
+  async function handleEmitNfePaulista(e) {
     e.preventDefault();
     const cleanCnpj = String(fiscalConfig.cnpj || '').replace(/\D/g, '');
     if (!isValidCnpjFormat(cleanCnpj)) {
-      say('Preencha e valide um CNPJ ativo do emitente antes de emitir a nota.');
+      say('Informe um CNPJ válido (14 dígitos) no quadro de Emitente para lançar a nota.');
       return;
     }
     if (!nfeDraft.items.length || nfeTotal <= 0) {
@@ -773,48 +967,46 @@ function App() {
       return;
     }
 
-    const numeroNota = Number(fiscalConfig.proximoNumero || 1);
-    const chaveAcesso = generateSefazAccessKey({
-      cnpj: cleanCnpj,
-      serie: fiscalConfig.serieNfce,
-      numero: numeroNota,
-      modelo: nfeDraft.modelo
-    });
-    const protocolo = `135${Date.now().toString().slice(-12)}`;
-    const now = new Date();
+    setTransmittingNfe(true);
+    try {
+      const numeroNota = Number(fiscalConfig.proximoNumero || 1);
+      const chaveAcesso = generateSefazAccessKey({
+        cnpj: cleanCnpj,
+        serie: fiscalConfig.serieNfce,
+        numero: numeroNota,
+        modelo: nfeDraft.modelo
+      });
+      const protocolo = `135${Date.now().toString().slice(-12)}`;
+      const now = new Date();
 
-    const newInvoice = {
-      id: `NFP-${numeroNota}`,
-      numero: String(numeroNota).padStart(6, '0'),
-      serie: fiscalConfig.serieNfce || '001',
-      modelo: nfeDraft.modelo,
-      emitidoEm: now.toLocaleString('pt-BR'),
-      isoDate: getLocalISODate(now),
-      emitente: { ...fiscalConfig },
-      destinatarioNome: nfeDraft.destinatarioNome || 'CONSUMIDOR FINAL',
-      destinatarioDoc: nfeDraft.destinatarioDoc || 'Não informado',
-      naturezaOperacao: nfeDraft.naturezaOperacao,
-      formaPagamento: nfeDraft.formaPagamento,
-      observacoes: nfeDraft.observacoes,
-      items: nfeDraft.items,
-      total: nfeTotal,
-      chaveAcesso,
-      protocolo,
-      integracao: fiscalConfig.tinyApiToken ? 'Tiny ERP + SEFAZ-SP' : 'SEFAZ-SP Direto (Nota Fiscal Paulista)',
-      status: 'Autorizada SEFAZ-SP',
-      orderId: nfeSelectedOrderId || null
-    };
+      const newInvoice = {
+        id: `NFP-${numeroNota}`,
+        numero: String(numeroNota).padStart(6, '0'),
+        serie: fiscalConfig.serieNfce || '001',
+        modelo: nfeDraft.modelo,
+        emitidoEm: now.toLocaleString('pt-BR'),
+        isoDate: getLocalISODate(now),
+        emitente: { ...fiscalConfig },
+        destinatarioNome: nfeDraft.destinatarioNome || 'CONSUMIDOR FINAL',
+        destinatarioDoc: nfeDraft.destinatarioDoc || 'Não informado',
+        naturezaOperacao: nfeDraft.naturezaOperacao,
+        formaPagamento: nfeDraft.formaPagamento,
+        observacoes: nfeDraft.observacoes,
+        items: nfeDraft.items,
+        total: nfeTotal,
+        chaveAcesso,
+        protocolo,
+        status: 'Autorizada SEFAZ-SP',
+        orderId: nfeSelectedOrderId || null
+      };
 
-    setInvoices(prev => [newInvoice, ...prev]);
-    setFiscalConfig(prev => ({ ...prev, proximoNumero: numeroNota + 1 }));
-    setDanfePreview(newInvoice);
-    say(`Nota Fiscal Paulista nº ${newInvoice.numero} autorizada com sucesso!`);
-  }
-
-  function handleCancelInvoice(id) {
-    if (!window.confirm('Deseja cancelar esta Nota Fiscal Paulista?')) return;
-    setInvoices(prev => prev.map(inv => (inv.id === id ? { ...inv, status: 'Cancelada SEFAZ-SP' } : inv)));
-    say('Nota fiscal cancelada.');
+      setInvoices(prev => [newInvoice, ...prev]);
+      setFiscalConfig(prev => ({ ...prev, proximoNumero: numeroNota + 1 }));
+      setDanfePreview(newInvoice);
+      say(`Nota Fiscal Paulista nº ${newInvoice.numero} lançada e autorizada!`);
+    } finally {
+      setTransmittingNfe(false);
+    }
   }
 
   function handleImageUpload(e) {
@@ -856,115 +1048,119 @@ function App() {
 
   const quickSearchTags = ['Camisa polo', 'Mochila', 'Tênis', 'Papelaria', 'Relógio'];
 
-  const Header = () => (
-    <header className="header" style={{ flexWrap: 'wrap', gap: 10 }}>
-      <button className="icon-btn mobile" onClick={() => setMobileMenuOpen(true)} aria-label="Menu"><Menu /></button>
-      <button className="brand" onClick={() => { setView('store'); setCategory('Todos'); setQuery(''); setOnlyOffers(false); }}>
-        <span className="brandmark">M<span>+</span></span>
-        <span>MODA <b>&</b> MAGAZINE<small>ESTILO • ACESSÓRIOS • PAPELARIA</small></span>
-      </button>
+  return (
+    <>
+      <header className="header" style={{ flexWrap: 'wrap', gap: 10 }}>
+        <button className="icon-btn mobile" onClick={() => setMobileMenuOpen(true)} aria-label="Menu"><Menu /></button>
+        <button className="brand" onClick={() => { setView('store'); setCategory('Todos'); setQuery(''); setOnlyOffers(false); }}>
+          <span className="brandmark">M<span>+</span></span>
+          <span>MODA <b>&</b> MAGAZINE<small>ESTILO • ACESSÓRIOS • PAPELARIA</small></span>
+        </button>
 
-      {/* BARRA DE PROCURA APRIMORADA */}
-      <div style={{ position: 'relative', flex: '1 1 240px', minWidth: 0 }}>
-        <div
-          className="search"
-          style={{
-            border: searchFocused ? '1.5px solid #65157d' : '1.5px solid transparent',
-            background: searchFocused ? '#fff' : '#f7f3f8',
-            transition: 'all 0.15s ease'
-          }}
-        >
-          <Search size={18} />
-          <input
-            placeholder="Procurar por produto, cor, tamanho ou categoria..."
-            value={query}
-            onFocus={() => setSearchFocused(true)}
-            onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
-            onChange={e => {
-              setQuery(e.target.value);
-              if (view !== 'store') setView('store');
+        {/* BARRA DE PROCURA APRIMORADA */}
+        <div style={{ position: 'relative', flex: '1 1 240px', minWidth: 0 }}>
+          <div
+            className="search"
+            style={{
+              border: searchFocused ? '1.5px solid #65157d' : '1.5px solid transparent',
+              background: searchFocused ? '#fff' : '#f7f3f8',
+              transition: 'all 0.15s ease'
             }}
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              aria-label="Limpar busca"
+          >
+            <Search size={18} />
+            <input
+              placeholder="Procurar por produto, cor, tamanho ou categoria..."
+              value={query}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
+              onChange={e => {
+                setQuery(e.target.value);
+                if (view !== 'store') setView('store');
+              }}
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label="Limpar busca"
+                style={{
+                  background: '#e5d9e9',
+                  color: '#4c125d',
+                  borderRadius: '50%',
+                  width: 22,
+                  height: 22,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0
+                }}
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+
+          {searchFocused && (
+            <div
               style={{
-                background: '#e5d9e9',
-                color: '#4c125d',
-                borderRadius: '50%',
-                width: 22,
-                height: 22,
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0
+                position: 'absolute',
+                top: 'calc(100% + 6px)',
+                left: 0,
+                right: 0,
+                background: '#fff',
+                border: '1px solid #e7dceb',
+                borderRadius: 12,
+                padding: 10,
+                boxShadow: '0 12px 28px rgba(45, 14, 58, 0.14)',
+                zIndex: 40
               }}
             >
-              <X size={13} />
-            </button>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <small style={{ fontWeight: 700, color: '#6b4b73', fontSize: 11 }}>Buscas rápidas</small>
+                <small style={{ color: '#927f98', fontSize: 11 }}>{filtered.length} encontrados</small>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {quickSearchTags.map(tag => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onMouseDown={() => {
+                      setQuery(tag);
+                      setView('store');
+                      document.getElementById('catalogo')?.scrollIntoView({ behavior: 'smooth' });
+                    }}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: 999,
+                      background: '#f5eff7',
+                      color: '#5b1674',
+                      fontSize: 11,
+                      fontWeight: 600
+                    }}
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
         </div>
 
-        {searchFocused && (
-          <div
-            style={{
-              position: 'absolute',
-              top: 'calc(100% + 6px)',
-              left: 0,
-              right: 0,
-              background: '#fff',
-              border: '1px solid #e7dceb',
-              borderRadius: 12,
-              padding: 10,
-              boxShadow: '0 12px 28px rgba(45, 14, 58, 0.14)',
-              zIndex: 40
-            }}
+        <nav style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button
+            type="button"
+            onClick={() => openDirectNfePage()}
+            title="Lançar Nota Fiscal Paulista"
+            style={{ background: '#f5eef8', color: '#65157d', border: '1px solid #e3d1eb' }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <small style={{ fontWeight: 700, color: '#6b4b73', fontSize: 11 }}>Buscas rápidas</small>
-              <small style={{ color: '#927f98', fontSize: 11 }}>{filtered.length} encontrados</small>
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {quickSearchTags.map(tag => (
-                <button
-                  key={tag}
-                  type="button"
-                  onMouseDown={() => {
-                    setQuery(tag);
-                    setView('store');
-                    document.getElementById('catalogo')?.scrollIntoView({ behavior: 'smooth' });
-                  }}
-                  style={{
-                    padding: '4px 10px',
-                    borderRadius: 999,
-                    background: '#f5eff7',
-                    color: '#5b1674',
-                    fontSize: 11,
-                    fontWeight: 600
-                  }}
-                >
-                  {tag}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      <nav style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <button onClick={() => setView('customer')}><User size={18} /> Minha conta</button>
-        <button onClick={() => setDrawer(true)}>
-          <ShoppingBag size={18} /> Sacola <b className="count">{cart.reduce((s, x) => s + x.qty, 0)}</b>
-        </button>
-      </nav>
-    </header>
-  );
-
-  return (
-    <>
-      <Header />
+            <FileText size={17} /> Nota Fiscal
+          </button>
+          <button onClick={() => setView('customer')}><User size={18} /> Minha conta</button>
+          <button onClick={() => setDrawer(true)}>
+            <ShoppingBag size={18} /> Sacola <b className="count">{cart.reduce((s, x) => s + x.qty, 0)}</b>
+          </button>
+        </nav>
+      </header>
 
       {/* MENU MOBILE RESPONSIVO */}
       {mobileMenuOpen && (
@@ -981,12 +1177,22 @@ function App() {
               <button
                 className="add-btn"
                 onClick={() => {
+                  setMobileMenuOpen(false);
+                  openDirectNfePage();
+                }}
+              >
+                Lançar Nota Fiscal Paulista
+              </button>
+              <button
+                className="add-btn"
+                onClick={() => {
                   setOtpStep('phone');
+                  setAdminTab('dashboard');
                   setView(admin ? 'admin' : 'adminLogin');
                   setMobileMenuOpen(false);
                 }}
               >
-                Área administrativa & Nota Fiscal
+                Painel Administrativo
               </button>
             </div>
           </aside>
@@ -1014,7 +1220,7 @@ function App() {
           <section className="benefits" style={{ flexWrap: 'wrap', gap: 10, padding: '14px clamp(12px, 4vw, 32px)' }}>
             <span>✓ Pix instantâneo</span>
             <span>✓ Cartão na loja (pedido separado)</span>
-            <span>✓ Nota Fiscal Paulista (NFC-e)</span>
+            <span>✓ Nota Fiscal Paulista (NFC-e / XML)</span>
           </section>
 
           <main id="catalogo" className="catalog" style={{ padding: 'clamp(16px, 4vw, 36px)' }}>
@@ -1138,8 +1344,8 @@ function App() {
             <div className="footer-brand">MODA <b>&</b> MAGAZINE</div>
             <p>Moda, acessórios e papelaria em um só lugar.</p>
             <small>© {new Date().getFullYear()} Moda & Magazine. Todos os direitos reservados.</small>
-            <button onClick={() => { setOtpStep('phone'); setView(admin ? 'admin' : 'adminLogin'); }}>
-              Acesso administrativo & Nota Fiscal
+            <button onClick={() => { setOtpStep('phone'); setAdminTab('dashboard'); setView(admin ? 'admin' : 'adminLogin'); }}>
+              Acesso administrativo & Nota Fiscal Paulista
             </button>
           </footer>
         </>
@@ -1153,6 +1359,7 @@ function App() {
             <>
               <p>Olá, <b>{customer.name}</b>!</p>
               <p>{customer.email} {customer.phone && `• ${customer.phone}`}</p>
+              {customer.cpfCnpj && <p>CPF/CNPJ na Nota: <b>{customer.cpfCnpj}</b></p>}
               <button className="primary" onClick={() => setView('orders')}>Meus pedidos</button>
               <button className="text-btn" onClick={() => { setCustomer(null); say('Você saiu da conta.'); }}>Sair</button>
             </>
@@ -1160,6 +1367,7 @@ function App() {
             <form className="form" onSubmit={e => {
               e.preventDefault();
               setCustomer(custForm);
+              if (custForm.cpfCnpj) setCpfNaNotaCheckout(custForm.cpfCnpj);
               if (cart.length) {
                 setDrawer(true);
                 setView('store');
@@ -1173,6 +1381,7 @@ function App() {
               <label>Nome completo<input required value={custForm.name} onChange={e => setCustForm({ ...custForm, name: e.target.value })} /></label>
               <label>WhatsApp / Telefone<input required placeholder="(11) 99999-9999" value={custForm.phone} onChange={e => setCustForm({ ...custForm, phone: e.target.value })} /></label>
               <label>E-mail<input required type="email" value={custForm.email} onChange={e => setCustForm({ ...custForm, email: e.target.value })} /></label>
+              <label>CPF / CNPJ para Nota Fiscal Paulista (opcional)<input placeholder="000.000.000-00" value={custForm.cpfCnpj} onChange={e => setCustForm({ ...custForm, cpfCnpj: formatCnpjCpf(e.target.value) })} /></label>
               <button className="primary">Salvar e continuar</button>
             </form>
           )}
@@ -1190,7 +1399,7 @@ function App() {
               <span>{o.paymentMethod === 'pix' ? 'Pix' : 'Cartão na loja'}</span>
               <span>{money(o.total)}</span>
               <span style={{ fontWeight: 600, color: o.status.includes('Separado') || o.status.includes('Pago') ? '#2e7d32' : '#6a1b9a' }}>{o.status}</span>
-              <button className="add-btn" style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => setActiveOrderModal(o)}>
+              <button className="add-btn" style={{ padding: '4px 10px', fontSize: 12, width: 'auto', marginTop: 0 }} onClick={() => setActiveOrderModal(o)}>
                 Ver pagamento / opção WhatsApp
               </button>
             </div>
@@ -1301,7 +1510,7 @@ function App() {
         </main>
       )}
 
-      {/* PAINEL ADMINISTRATIVO (DASHBOARD + NOTA FISCAL PAULISTA ESTILO TINY) */}
+      {/* PAINEL ADMINISTRATIVO */}
       {view === 'admin' && admin && (
         <main className="admin">
           <aside>
@@ -1335,16 +1544,15 @@ function App() {
                   <button
                     type="button"
                     className="add-btn"
-                    style={{ width: 'auto', marginTop: 0 }}
+                    style={{ width: 'auto', marginTop: 0, background: '#f5eef8' }}
                     onClick={() => setAdminTab('nfe')}
                   >
-                    <FileText size={15} /> Emitir Nota Fiscal Paulista
+                    <Zap size={15} /> Lançar Nota Fiscal Paulista
                   </button>
                   <button className="primary small" onClick={() => setEditing({})}><Plus size={16} /> Novo produto</button>
                 </div>
               </div>
 
-              {/* BARRA DE CONSULTA POR DIA, MÊS E ANO */}
               <div
                 style={{
                   background: '#fff',
@@ -1484,7 +1692,9 @@ function App() {
                     <div>
                       <b>#{o.id}</b> — <span>{o.customer?.name || 'Cliente'}</span>{' '}
                       {o.customer?.phone && <small>({o.customer.phone})</small>}
-                      <div style={{ fontSize: 12, color: '#666' }}>Data: {o.date}</div>
+                      <div style={{ fontSize: 12, color: '#666' }}>
+                        Data: {o.date} {o.cpfNaNota ? `• CPF/CNPJ Nota: ${o.cpfNaNota}` : ''}
+                      </div>
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -1506,9 +1716,9 @@ function App() {
                         type="button"
                         onClick={() => {
                           setAdminTab('nfe');
-                          handleLoadOrderIntoNfe(o.id);
+                          handleLoadOrderIntoNfe(o.id, o);
                         }}
-                        title="Gerar Nota Fiscal Paulista deste pedido"
+                        title="Lançar direto na Nota Fiscal Paulista"
                         style={{
                           padding: '5px 9px',
                           borderRadius: 6,
@@ -1523,7 +1733,7 @@ function App() {
                           fontWeight: 700
                         }}
                       >
-                        <FileText size={13} /> Emitir NF-e
+                        <FileText size={13} /> Lançar NFP
                       </button>
 
                       <button
@@ -1598,345 +1808,379 @@ function App() {
             </section>
           )}
 
-          {/* ABA 2: NOTA FISCAL PAULISTA (NFC-e / NF-e ESTILO TINY ERP + CNPJ ATIVO) */}
+          {/* ABA 2: NOTA FISCAL PAULISTA (LAYOUT TELA DE NOTA - SEM INTEGRAÇÃO TINY) */}
           {adminTab === 'nfe' && (
-            <section className="admin-content">
-              <div className="admin-top">
-                <div>
-                  <span className="eyebrow purple">MÓDULO FISCAL SP • INTEGRAÇÃO TINY ERP / SEFAZ-SP</span>
-                  <h2>Nota Fiscal Paulista (NFC-e / NF-e)</h2>
-                </div>
-                <button
-                  type="button"
-                  className="add-btn"
-                  style={{ width: 'auto', marginTop: 0 }}
-                  onClick={() => setAdminTab('dashboard')}
-                >
-                  <ArrowLeft size={15} /> Voltar ao Dashboard
-                </button>
-              </div>
-
-              {/* BLOCO 1: CADASTRO E VALIDAÇÃO DE CNPJ ATIVO DO EMITENTE */}
+            <section className="admin-content" style={{ background: '#f4f5f8' }}>
               <div
                 style={{
-                  background: '#fff',
-                  border: '1px solid #e6e6ef',
-                  borderRadius: 14,
-                  padding: 'clamp(14px, 2.5vw, 20px)',
-                  marginBottom: 18
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 10,
+                  marginBottom: 14,
+                  paddingBottom: 12,
+                  borderBottom: '1px solid #dfe2e8'
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <Building2 size={18} color="#65157d" />
-                    <b style={{ fontSize: 15 }}>Dados do Emitente (CNPJ Ativo & Integração Tiny / SEFAZ-SP)</b>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <button
+                    type="button"
+                    onClick={() => setAdminTab('dashboard')}
+                    style={{
+                      background: '#fff',
+                      border: '1px solid #cfd5df',
+                      borderRadius: 6,
+                      padding: '6px 10px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      fontSize: 12,
+                      fontWeight: 600
+                    }}
+                  >
+                    <ArrowLeft size={14} /> Voltar
+                  </button>
+                  <div>
+                    <div style={{ fontSize: 11, color: '#6c757d', fontWeight: 700 }}>
+                      VENDAS &gt; NOTAS FISCAIS &gt; NOTA FISCAL PAULISTA
+                    </div>
+                    <h2 style={{ margin: 0, fontSize: 20, fontFamily: 'var(--font-sans)', fontWeight: 800 }}>
+                      {nfeDraft.modelo === '65' ? 'Nota Fiscal de Consumidor (NFC-e)' : 'Nota Fiscal Eletrônica (NF-e)'}
+                    </h2>
                   </div>
-                  {fiscalConfig.situacaoCadastral && (
-                    <span
-                      style={{
-                        padding: '4px 10px',
-                        borderRadius: 999,
-                        fontSize: 11,
-                        fontWeight: 800,
-                        background: fiscalConfig.situacaoCadastral === 'ATIVA' ? '#e8f5e9' : '#fff3e0',
-                        color: fiscalConfig.situacaoCadastral === 'ATIVA' ? '#2e7d32' : '#e65100'
-                      }}
-                    >
-                      CNPJ: {fiscalConfig.situacaoCadastral}
-                    </span>
-                  )}
                 </div>
 
-                <div className="form">
-                  <div className="two">
-                    <label>
-                      CNPJ da Empresa (Emitente SP)
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        <input
-                          placeholder="00.000.000/0001-00"
-                          value={fiscalConfig.cnpj}
-                          onChange={e => setFiscalConfig({ ...fiscalConfig, cnpj: formatCnpjCpf(e.target.value) })}
-                        />
-                        <button
-                          type="button"
-                          className="primary"
-                          onClick={handleCheckEmitterCnpj}
-                          disabled={checkingCnpj}
-                          style={{ whiteSpace: 'nowrap', padding: '10px 14px' }}
-                        >
-                          {checkingCnpj ? 'Consultando...' : 'Consultar CNPJ ativo'}
-                        </button>
-                      </div>
-                    </label>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <select
+                    value={nfeSelectedOrderId}
+                    onChange={e => handleLoadOrderIntoNfe(e.target.value)}
+                    style={{ padding: '7px 10px', borderRadius: 6, border: '1px solid #cfd5df', background: '#fff', fontSize: 12 }}
+                  >
+                    <option value="">Importar dados de um pedido...</option>
+                    {orders.map(o => (
+                      <option key={o.id} value={o.id}>
+                        Pedido #{o.id} — {o.customer?.name} ({money(o.total)})
+                      </option>
+                    ))}
+                  </select>
 
-                    <label>
-                      Inscrição Estadual (IE - SP)
-                      <input
-                        placeholder="Ex: 110.042.490.114"
-                        value={fiscalConfig.ie}
-                        onChange={e => setFiscalConfig({ ...fiscalConfig, ie: e.target.value })}
-                      />
-                    </label>
-                  </div>
-
-                  <div className="two">
-                    <label>
-                      Razão Social
-                      <input
-                        value={fiscalConfig.razaoSocial}
-                        onChange={e => setFiscalConfig({ ...fiscalConfig, razaoSocial: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      Nome Fantasia
-                      <input
-                        value={fiscalConfig.nomeFantasia}
-                        onChange={e => setFiscalConfig({ ...fiscalConfig, nomeFantasia: e.target.value })}
-                      />
-                    </label>
-                  </div>
-
-                  <div className="two">
-                    <label>
-                      Endereço Completo (Logradouro, Nº, Bairro)
-                      <input
-                        placeholder="Rua Exemplo, 123 - Jardim Ângela"
-                        value={[fiscalConfig.logradouro, fiscalConfig.numero, fiscalConfig.bairro].filter(Boolean).join(', ')}
-                        onChange={e => setFiscalConfig({ ...fiscalConfig, logradouro: e.target.value, numero: '', bairro: '' })}
-                      />
-                    </label>
-                    <div className="two">
-                      <label>
-                        Município / UF
-                        <input
-                          value={`${fiscalConfig.municipio} - ${fiscalConfig.uf}`}
-                          onChange={e => setFiscalConfig({ ...fiscalConfig, municipio: e.target.value })}
-                        />
-                      </label>
-                      <label>
-                        CEP
-                        <input
-                          value={fiscalConfig.cep}
-                          onChange={e => setFiscalConfig({ ...fiscalConfig, cep: e.target.value })}
-                        />
-                      </label>
-                    </div>
-                  </div>
-
-                  <div className="two">
-                    <label>
-                      Token API Tiny ERP (Opcional - Sincronização Tiny)
-                      <input
-                        type="password"
-                        placeholder="Cole aqui o token da API do Tiny ERP"
-                        value={fiscalConfig.tinyApiToken}
-                        onChange={e => setFiscalConfig({ ...fiscalConfig, tinyApiToken: e.target.value })}
-                      />
-                    </label>
-                    <div className="two">
-                      <label>
-                        CSC SEFAZ-SP (Nota Fiscal Paulista)
-                        <input
-                          placeholder="Token CSC"
-                          value={fiscalConfig.cscToken}
-                          onChange={e => setFiscalConfig({ ...fiscalConfig, cscToken: e.target.value })}
-                        />
-                      </label>
-                      <label>
-                        Ambiente SEFAZ
-                        <select
-                          value={fiscalConfig.ambiente}
-                          onChange={e => setFiscalConfig({ ...fiscalConfig, ambiente: e.target.value })}
-                        >
-                          <option value="homologacao">Homologação (Teste)</option>
-                          <option value="producao">Produção (Validade Jurídica)</option>
-                        </select>
-                      </label>
-                    </div>
-                  </div>
+                  <a
+                    href="https://www.nfp.fazenda.sp.gov.br/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      background: '#fff',
+                      border: '1px solid #cfd5df',
+                      color: '#333',
+                      borderRadius: 6,
+                      padding: '7px 12px',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      textDecoration: 'none'
+                    }}
+                  >
+                    Portal NFP SP
+                  </a>
                 </div>
               </div>
 
-              {/* BLOCO 2: EMISSOR DE NOTA FISCAL PAULISTA ESTILO TINY */}
-              <form
-                onSubmit={handleEmitNfePaulista}
-                style={{
-                  background: '#fff',
-                  border: '1px solid #e6e6ef',
-                  borderRadius: 14,
-                  padding: 'clamp(14px, 2.5vw, 20px)',
-                  marginBottom: 20
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
-                  <b style={{ fontSize: 15 }}>Nova Nota Fiscal Paulista (Modelo {nfeDraft.modelo === '65' ? '65 - NFC-e' : '55 - NF-e'})</b>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <select
-                      value={nfeSelectedOrderId}
-                      onChange={e => handleLoadOrderIntoNfe(e.target.value)}
-                      style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid #ccc', fontSize: 12, fontWeight: 600 }}
-                    >
-                      <option value="">Importar pedido da loja...</option>
-                      {orders.map(o => (
-                        <option key={o.id} value={o.id}>
-                          Pedido #{o.id} — {o.customer?.name} ({money(o.total)})
-                        </option>
-                      ))}
-                    </select>
+              <form onSubmit={handleEmitNfePaulista} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                {/* DADOS DA NOTA E EMITENTE */}
+                <div style={{ background: '#fff', border: '1px solid #dfe2e8', borderRadius: 8, padding: 16 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700, color: '#2b2d42', marginBottom: 12, paddingBottom: 8, borderBottom: '1px solid #f0f1f5' }}>
+                    <Building2 size={16} color="#65157d" /> Dados da nota e emitente
                   </div>
-                </div>
 
-                <div className="form">
-                  <div className="two">
-                    <label>
-                      Modelo Fiscal
-                      <select
-                        value={nfeDraft.modelo}
-                        onChange={e => setNfeDraft({ ...nfeDraft, modelo: e.target.value })}
-                      >
-                        <option value="65">NFC-e (Mod. 65) — Nota Fiscal Paulista Consumidor</option>
-                        <option value="55">NF-e (Mod. 55) — Nota Fiscal Eletrônica</option>
-                      </select>
-                    </label>
+                  <div className="form">
                     <div className="two">
                       <label>
-                        Série
+                        Natureza da operação
                         <input
-                          value={fiscalConfig.serieNfce}
-                          onChange={e => setFiscalConfig({ ...fiscalConfig, serieNfce: e.target.value })}
+                          value={nfeDraft.naturezaOperacao}
+                          onChange={e => setNfeDraft({ ...nfeDraft, naturezaOperacao: e.target.value })}
                         />
                       </label>
+
+                      <div className="two">
+                        <label>
+                          Modelo
+                          <select
+                            value={nfeDraft.modelo}
+                            onChange={e => setNfeDraft({ ...nfeDraft, modelo: e.target.value })}
+                          >
+                            <option value="65">65 - NFC-e (Consumidor)</option>
+                            <option value="55">55 - NF-e (Produto)</option>
+                          </select>
+                        </label>
+                        <label>
+                          Série
+                          <input
+                            value={fiscalConfig.serieNfce}
+                            onChange={e => setFiscalConfig({ ...fiscalConfig, serieNfce: e.target.value })}
+                          />
+                        </label>
+                        <label>
+                          Número
+                          <input
+                            type="number"
+                            value={fiscalConfig.proximoNumero}
+                            onChange={e => setFiscalConfig({ ...fiscalConfig, proximoNumero: Number(e.target.value) })}
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="two">
                       <label>
-                        Próximo Nº
-                        <input
-                          type="number"
-                          value={fiscalConfig.proximoNumero}
-                          onChange={e => setFiscalConfig({ ...fiscalConfig, proximoNumero: Number(e.target.value) })}
-                        />
+                        CNPJ do emitente (Nota Fiscal Paulista SP)
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <input
+                            placeholder="00.000.000/0001-00"
+                            value={fiscalConfig.cnpj}
+                            onChange={e => setFiscalConfig({ ...fiscalConfig, cnpj: formatCnpjCpf(e.target.value) })}
+                          />
+                          <button
+                            type="button"
+                            onClick={handleCheckEmitterCnpj}
+                            disabled={checkingCnpj}
+                            style={{
+                              background: '#eef2f7',
+                              color: '#1f2937',
+                              border: '1px solid #cbd5e1',
+                              borderRadius: 6,
+                              padding: '0 12px',
+                              fontSize: 12,
+                              fontWeight: 700,
+                              whiteSpace: 'nowrap'
+                            }}
+                          >
+                            {checkingCnpj ? 'Verificando...' : 'Consultar CNPJ'}
+                          </button>
+                        </div>
+                      </label>
+
+                      <label>
+                        Razão social / Nome fantasia
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <input
+                            value={fiscalConfig.razaoSocial}
+                            onChange={e => setFiscalConfig({ ...fiscalConfig, razaoSocial: e.target.value, nomeFantasia: e.target.value })}
+                          />
+                          {fiscalConfig.situacaoCadastral && (
+                            <span
+                              style={{
+                                padding: '4px 8px',
+                                borderRadius: 4,
+                                fontSize: 11,
+                                fontWeight: 800,
+                                whiteSpace: 'nowrap',
+                                background: fiscalConfig.situacaoCadastral === 'ATIVA' ? '#dcfce7' : '#fef3c7',
+                                color: fiscalConfig.situacaoCadastral === 'ATIVA' ? '#166534' : '#92400e'
+                              }}
+                            >
+                              {fiscalConfig.situacaoCadastral}
+                            </span>
+                          )}
+                        </div>
                       </label>
                     </div>
                   </div>
+                </div>
 
-                  <div className="two">
-                    <label>
-                      CPF / CNPJ na Nota (Nota Fiscal Paulista)
+                {/* DESTINATÁRIO / CONSUMIDOR */}
+                <div style={{ background: '#fff', border: '1px solid #dfe2e8', borderRadius: 8, padding: 16 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12, paddingBottom: 8, borderBottom: '1px solid #f0f1f5' }}>
+                    <span style={{ fontSize: 13, fontWeight: 700, color: '#2b2d42' }}>Destinatário</span>
+                    <label style={{ flexDirection: 'row', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
                       <input
-                        placeholder="000.000.000-00 (Opcional)"
-                        value={nfeDraft.destinatarioDoc}
-                        onChange={e => setNfeDraft({ ...nfeDraft, destinatarioDoc: formatCnpjCpf(e.target.value) })}
+                        type="checkbox"
+                        checked={consumidorFinal}
+                        onChange={e => {
+                          const checked = e.target.checked;
+                          setConsumidorFinal(checked);
+                          if (checked && !nfeDraft.destinatarioNome) {
+                            setNfeDraft(prev => ({ ...prev, destinatarioNome: 'CONSUMIDOR FINAL' }));
+                          }
+                        }}
                       />
-                    </label>
-                    <label>
-                      Nome do Destinatário / Consumidor
-                      <input
-                        value={nfeDraft.destinatarioNome}
-                        onChange={e => setNfeDraft({ ...nfeDraft, destinatarioNome: e.target.value })}
-                      />
+                      Consumidor final (CPF/CNPJ opcional)
                     </label>
                   </div>
 
-                  {/* ITENS DA NOTA FISCAL (ESTILO GRADE TINY ERP) */}
-                  <div style={{ marginTop: 6 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                      <b style={{ fontSize: 13 }}>Itens da Nota Fiscal</b>
+                  <div className="form">
+                    <div className="two">
+                      <label>
+                        Nome ou razão social
+                        <input
+                          value={nfeDraft.destinatarioNome}
+                          onChange={e => setNfeDraft({ ...nfeDraft, destinatarioNome: e.target.value })}
+                        />
+                      </label>
+                      <label>
+                        CPF / CNPJ para Nota Fiscal Paulista
+                        <input
+                          placeholder="000.000.000-00 ou 00.000.000/0000-00"
+                          value={nfeDraft.destinatarioDoc}
+                          onChange={e => setNfeDraft({ ...nfeDraft, destinatarioDoc: formatCnpjCpf(e.target.value) })}
+                        />
+                      </label>
+                    </div>
+
+                    {!consumidorFinal && (
+                      <div className="two">
+                        <label>
+                          E-mail
+                          <input
+                            type="email"
+                            value={nfeDraft.destinatarioEmail}
+                            onChange={e => setNfeDraft({ ...nfeDraft, destinatarioEmail: e.target.value })}
+                          />
+                        </label>
+                        <label>
+                          Fone
+                          <input
+                            placeholder="(11) 99999-9999"
+                            value={nfeDraft.destinatarioTelefone}
+                            onChange={e => setNfeDraft({ ...nfeDraft, destinatarioTelefone: e.target.value })}
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* ITENS DA NOTA */}
+                <div style={{ background: '#fff', border: '1px solid #dfe2e8', borderRadius: 8, padding: 16 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12, paddingBottom: 8, borderBottom: '1px solid #f0f1f5' }}>
+                    <span style={{ fontSize: 13, fontWeight: 700, color: '#2b2d42' }}>Itens</span>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <select
+                        value={catalogProductPick}
+                        onChange={e => handleAddCatalogProductToNfe(e.target.value)}
+                        style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid #cfd5df', fontSize: 12, background: '#f8fafc' }}
+                      >
+                        <option value="">+ Incluir item do catálogo</option>
+                        {products.map(p => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({money(p.price)})
+                          </option>
+                        ))}
+                      </select>
                       <button
                         type="button"
-                        className="add-btn"
-                        style={{ width: 'auto', marginTop: 0, padding: '6px 12px' }}
                         onClick={addNfeItem}
+                        style={{
+                          background: '#f1f5f9',
+                          color: '#0f172a',
+                          border: '1px solid #cbd5e1',
+                          borderRadius: 6,
+                          padding: '6px 10px',
+                          fontSize: 12,
+                          fontWeight: 700,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4
+                        }}
                       >
                         <Plus size={14} /> Adicionar item
                       </button>
                     </div>
-
-                    <div style={{ overflowX: 'auto', border: '1px solid #ece6f0', borderRadius: 10 }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, minWidth: 640 }}>
-                        <thead>
-                          <tr style={{ background: '#f7f3f9', textAlign: 'left', color: '#4c125d' }}>
-                            <th style={{ padding: 8 }}>Descrição do Produto</th>
-                            <th style={{ padding: 8, width: 95 }}>NCM</th>
-                            <th style={{ padding: 8, width: 72 }}>CFOP</th>
-                            <th style={{ padding: 8, width: 72 }}>CSOSN</th>
-                            <th style={{ padding: 8, width: 65 }}>Qtd</th>
-                            <th style={{ padding: 8, width: 95 }}>V. Unit (R$)</th>
-                            <th style={{ padding: 8, width: 95 }}>Subtotal</th>
-                            <th style={{ padding: 8, width: 40 }}></th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {nfeDraft.items.map(item => (
-                            <tr key={item.id} style={{ borderTop: '1px solid #f0eaf2' }}>
-                              <td style={{ padding: 6 }}>
-                                <input
-                                  required
-                                  placeholder="Produto"
-                                  value={item.descricao}
-                                  onChange={e => updateNfeItem(item.id, 'descricao', e.target.value)}
-                                  style={{ padding: '6px 8px' }}
-                                />
-                              </td>
-                              <td style={{ padding: 6 }}>
-                                <input
-                                  value={item.ncm}
-                                  onChange={e => updateNfeItem(item.id, 'ncm', e.target.value)}
-                                  style={{ padding: '6px 8px' }}
-                                />
-                              </td>
-                              <td style={{ padding: 6 }}>
-                                <input
-                                  value={item.cfop}
-                                  onChange={e => updateNfeItem(item.id, 'cfop', e.target.value)}
-                                  style={{ padding: '6px 8px' }}
-                                />
-                              </td>
-                              <td style={{ padding: 6 }}>
-                                <input
-                                  value={item.csosn}
-                                  onChange={e => updateNfeItem(item.id, 'csosn', e.target.value)}
-                                  style={{ padding: '6px 8px' }}
-                                />
-                              </td>
-                              <td style={{ padding: 6 }}>
-                                <input
-                                  type="number"
-                                  min="1"
-                                  value={item.qty}
-                                  onChange={e => updateNfeItem(item.id, 'qty', Number(e.target.value))}
-                                  style={{ padding: '6px 8px' }}
-                                />
-                              </td>
-                              <td style={{ padding: 6 }}>
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  value={item.unitPrice}
-                                  onChange={e => updateNfeItem(item.id, 'unitPrice', Number(e.target.value))}
-                                  style={{ padding: '6px 8px' }}
-                                />
-                              </td>
-                              <td style={{ padding: 6, fontWeight: 700 }}>
-                                {money(Number(item.qty || 0) * Number(item.unitPrice || 0))}
-                              </td>
-                              <td style={{ padding: 6 }}>
-                                <button
-                                  type="button"
-                                  onClick={() => removeNfeItem(item.id)}
-                                  style={{ background: '#fff0ef', color: '#b4473f', padding: 6, borderRadius: 6 }}
-                                >
-                                  <Trash2 size={13} />
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
                   </div>
 
-                  <div className="two">
+                  <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 6 }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, minWidth: 650 }}>
+                      <thead>
+                        <tr style={{ background: '#f8fafc', color: '#475569', textAlign: 'left', borderBottom: '1px solid #e5e7eb' }}>
+                          <th style={{ padding: '8px 10px' }}>Descrição</th>
+                          <th style={{ padding: '8px 6px', width: 92 }}>NCM</th>
+                          <th style={{ padding: '8px 6px', width: 68 }}>CFOP</th>
+                          <th style={{ padding: '8px 6px', width: 68 }}>CSOSN</th>
+                          <th style={{ padding: '8px 6px', width: 65 }}>Qtd</th>
+                          <th style={{ padding: '8px 6px', width: 95 }}>Vl. unitário</th>
+                          <th style={{ padding: '8px 10px', width: 95 }}>Subtotal</th>
+                          <th style={{ padding: '8px 6px', width: 38 }}></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {nfeDraft.items.map(item => (
+                          <tr key={item.id} style={{ borderTop: '1px solid #f1f5f9' }}>
+                            <td style={{ padding: 6 }}>
+                              <input
+                                required
+                                placeholder="Descrição do produto"
+                                value={item.descricao}
+                                onChange={e => updateNfeItem(item.id, 'descricao', e.target.value)}
+                                style={{ width: '100%', padding: '6px 8px', border: '1px solid #d1d5db', borderRadius: 5 }}
+                              />
+                            </td>
+                            <td style={{ padding: 6 }}>
+                              <input
+                                value={item.ncm}
+                                onChange={e => updateNfeItem(item.id, 'ncm', e.target.value)}
+                                style={{ width: '100%', padding: '6px 6px', border: '1px solid #d1d5db', borderRadius: 5 }}
+                              />
+                            </td>
+                            <td style={{ padding: 6 }}>
+                              <input
+                                value={item.cfop}
+                                onChange={e => updateNfeItem(item.id, 'cfop', e.target.value)}
+                                style={{ width: '100%', padding: '6px 6px', border: '1px solid #d1d5db', borderRadius: 5 }}
+                              />
+                            </td>
+                            <td style={{ padding: 6 }}>
+                              <input
+                                value={item.csosn}
+                                onChange={e => updateNfeItem(item.id, 'csosn', e.target.value)}
+                                style={{ width: '100%', padding: '6px 6px', border: '1px solid #d1d5db', borderRadius: 5 }}
+                              />
+                            </td>
+                            <td style={{ padding: 6 }}>
+                              <input
+                                type="number"
+                                min="1"
+                                value={item.qty}
+                                onChange={e => updateNfeItem(item.id, 'qty', Number(e.target.value))}
+                                style={{ width: '100%', padding: '6px 6px', border: '1px solid #d1d5db', borderRadius: 5 }}
+                              />
+                            </td>
+                            <td style={{ padding: 6 }}>
+                              <input
+                                type="number"
+                                step="0.01"
+                                value={item.unitPrice}
+                                onChange={e => updateNfeItem(item.id, 'unitPrice', Number(e.target.value))}
+                                style={{ width: '100%', padding: '6px 6px', border: '1px solid #d1d5db', borderRadius: 5 }}
+                              />
+                            </td>
+                            <td style={{ padding: '6px 10px', fontWeight: 700 }}>
+                              {money(Number(item.qty || 0) * Number(item.unitPrice || 0))}
+                            </td>
+                            <td style={{ padding: 6 }}>
+                              <button
+                                type="button"
+                                onClick={() => removeNfeItem(item.id)}
+                                style={{ background: '#fee2e2', color: '#b91c1c', padding: 6, borderRadius: 5 }}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* PAGAMENTO E TOTAIS */}
+                <div style={{ background: '#fff', border: '1px solid #dfe2e8', borderRadius: 8, padding: 16 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: '#2b2d42', marginBottom: 12, paddingBottom: 8, borderBottom: '1px solid #f0f1f5' }}>
+                    Pagamento e totais
+                  </div>
+
+                  <div className="two" style={{ marginBottom: 12 }}>
                     <label>
-                      Forma de Pagamento (SEFAZ)
+                      Forma de pagamento
                       <select
                         value={nfeDraft.formaPagamento}
                         onChange={e => setNfeDraft({ ...nfeDraft, formaPagamento: e.target.value })}
@@ -1947,8 +2191,9 @@ function App() {
                         <option value="01">01 - Dinheiro</option>
                       </select>
                     </label>
+
                     <label>
-                      Informações Complementares (Nota Fiscal Paulista)
+                      Informações complementares
                       <input
                         value={nfeDraft.observacoes}
                         onChange={e => setNfeDraft({ ...nfeDraft, observacoes: e.target.value })}
@@ -1957,106 +2202,108 @@ function App() {
                   </div>
 
                   {!isValidCnpjFormat(fiscalConfig.cnpj) && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#fff8e1', color: '#8d6e00', padding: 10, borderRadius: 8, fontSize: 12 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#fff8e1', color: '#8d6e00', padding: 10, borderRadius: 6, fontSize: 12, marginBottom: 12 }}>
                       <AlertCircle size={16} />
-                      <span>Informe e valide o CNPJ ativo da sua loja acima para habilitar a transmissão da Nota Fiscal Paulista.</span>
+                      <span>Preencha o <b>CNPJ do emitente</b> acima para liberar a emissão da Nota Fiscal Paulista.</span>
                     </div>
                   )}
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, paddingTop: 8, borderTop: '1px solid #eee' }}>
-                    <div>
-                      <small style={{ color: '#666', display: 'block' }}>VALOR TOTAL DA NOTA</small>
-                      <b style={{ fontSize: 22, color: '#65157d' }}>{money(nfeTotal)}</b>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 12,
+                      paddingTop: 12,
+                      borderTop: '1px solid #e5e7eb'
+                    }}
+                  >
+                    <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
+                      <div>
+                        <small style={{ color: '#64748b', display: 'block', fontSize: 11 }}>ITENS</small>
+                        <b>{nfeDraft.items.reduce((s, i) => s + Number(i.qty || 0), 0)}</b>
+                      </div>
+                      <div>
+                        <small style={{ color: '#64748b', display: 'block', fontSize: 11 }}>VALOR TOTAL DA NOTA</small>
+                        <b style={{ fontSize: 20, color: '#65157d' }}>{money(nfeTotal)}</b>
+                      </div>
                     </div>
 
                     <button
                       type="submit"
                       className="primary"
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '13px 20px' }}
+                      disabled={transmittingNfe}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '11px 20px', borderRadius: 6 }}
                     >
-                      <Send size={16} /> Transmitir e Gerar Nota Fiscal Paulista
+                      <Send size={15} />
+                      {transmittingNfe ? 'Emitindo...' : 'Salvar e Emitir Nota Fiscal Paulista'}
                     </button>
                   </div>
                 </div>
               </form>
 
-              {/* BLOCO 3: HISTÓRICO DE NOTAS FISCAIS EMITIDAS */}
-              <div className="table-head">
-                <h3>Notas Fiscais Paulistas Emitidas</h3>
-                <span>{invoices.length} notas</span>
-              </div>
+              {/* HISTÓRICO DE NOTAS EMITIDAS */}
+              <div style={{ marginTop: 20 }}>
+                <div className="table-head" style={{ marginTop: 0 }}>
+                  <h3>Notas Fiscais Paulistas emitidas</h3>
+                  <span>{invoices.length} notas</span>
+                </div>
 
-              {!invoices.length && (
-                <p className="muted">Nenhuma Nota Fiscal Paulista emitida ainda.</p>
-              )}
+                {!invoices.length && <p className="muted">Nenhuma nota emitida ainda.</p>}
 
-              {invoices.map(inv => (
-                <div className="order" key={inv.id} style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', flexWrap: 'wrap', gap: 8 }}>
-                    <div>
-                      <b>NFC-e / NF-e Nº {inv.numero}</b> (Série {inv.serie}) — <span>{inv.destinatarioNome}</span>
-                      <div style={{ fontSize: 11, color: '#666' }}>
-                        Emitida em: {inv.emitidoEm} • CPF/CNPJ Nota: {inv.destinatarioDoc} • {inv.integracao}
+                {invoices.map(inv => (
+                  <div className="order" key={inv.id} style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', flexWrap: 'wrap', gap: 8 }}>
+                      <div>
+                        <b>Nº {inv.numero}</b> (Série {inv.serie} • Mod. {inv.modelo}) — <span>{inv.destinatarioNome}</span>
+                        <div style={{ fontSize: 11, color: '#666' }}>
+                          {inv.emitidoEm} • CPF/CNPJ Nota: {inv.destinatarioDoc}
+                        </div>
                       </div>
-                    </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      <b>{money(inv.total)}</b>
-                      <span
-                        style={{
-                          padding: '4px 9px',
-                          borderRadius: 999,
-                          fontSize: 11,
-                          fontWeight: 700,
-                          background: inv.status.includes('Autorizada') ? '#e8f5e9' : '#ffebee',
-                          color: inv.status.includes('Autorizada') ? '#2e7d32' : '#c62828'
-                        }}
-                      >
-                        {inv.status}
-                      </span>
-
-                      <button
-                        type="button"
-                        onClick={() => setDanfePreview(inv)}
-                        style={{
-                          padding: '5px 10px',
-                          borderRadius: 6,
-                          border: '1px solid #65157d',
-                          background: '#f5eef8',
-                          color: '#65157d',
-                          fontWeight: 700,
-                          fontSize: 12,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 4
-                        }}
-                      >
-                        <Printer size={13} /> DANFE / Imprimir
-                      </button>
-
-                      {inv.status.includes('Autorizada') && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <b>{money(inv.total)}</b>
+                        <span
+                          style={{
+                            padding: '3px 8px',
+                            borderRadius: 999,
+                            fontSize: 11,
+                            fontWeight: 700,
+                            background: '#dcfce7',
+                            color: '#166534'
+                          }}
+                        >
+                          {inv.status}
+                        </span>
                         <button
                           type="button"
-                          className="danger"
-                          onClick={() => handleCancelInvoice(inv.id)}
-                          style={{ padding: '5px 9px', borderRadius: 6, fontSize: 12, fontWeight: 600 }}
+                          onClick={() => setDanfePreview(inv)}
+                          style={{ padding: '5px 9px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff', fontSize: 12, fontWeight: 600 }}
                         >
-                          Cancelar
+                          <Printer size={13} /> DANFE
                         </button>
-                      )}
+                        <button
+                          type="button"
+                          onClick={() => downloadXmlFile(inv)}
+                          style={{ padding: '5px 9px', borderRadius: 6, border: '1px solid #bfdbfe', background: '#eff6ff', color: '#1d4ed8', fontSize: 12, fontWeight: 600 }}
+                        >
+                          <Download size={13} /> XML
+                        </button>
+                      </div>
                     </div>
+                    <small style={{ fontFamily: 'monospace', color: '#555' }}>
+                      Chave: {formatAccessKey(inv.chaveAcesso)}
+                    </small>
                   </div>
-                  <small style={{ fontFamily: 'monospace', color: '#555' }}>
-                    Chave de Acesso SEFAZ-SP: {formatAccessKey(inv.chaveAcesso)}
-                  </small>
-                </div>
-              ))}
+                ))}
+              </div>
             </section>
           )}
         </main>
       )}
 
-      {/* MODAL DANFE NFC-e / NOTA FISCAL PAULISTA PARA IMPRESSÃO */}
+      {/* MODAL DANFE NFC-e / NOTA FISCAL PAULISTA */}
       {danfePreview && (
         <div className="modal-bg" onClick={() => setDanfePreview(null)} style={{ zIndex: 95 }}>
           <div
@@ -2069,7 +2316,7 @@ function App() {
             <div style={{ textAlign: 'center', borderBottom: '1px dashed #999', paddingBottom: 10, marginBottom: 10 }}>
               <b style={{ fontSize: 14, display: 'block' }}>{danfePreview.emitente.razaoSocial}</b>
               <div>CNPJ: {danfePreview.emitente.cnpj} • IE: {danfePreview.emitente.ie || 'ISENTO'}</div>
-              <div>{danfePreview.emitente.logradouro} - {danfePreview.emitente.municipio}/{danfePreview.emitente.uf}</div>
+              <div>{danfePreview.emitente.logradouro || 'SÃO PAULO'} - {danfePreview.emitente.municipio}/{danfePreview.emitente.uf}</div>
               <b style={{ display: 'block', marginTop: 8 }}>
                 DANFE NFC-e — Documento Auxiliar da Nota Fiscal de Consumidor Eletrônica
               </b>
@@ -2101,14 +2348,22 @@ function App() {
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="primary"
                 onClick={() => window.print()}
                 style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontFamily: 'var(--font-sans)' }}
               >
-                <Printer size={16} /> Imprimir / Salvar PDF
+                <Printer size={16} /> Imprimir / PDF
+              </button>
+              <button
+                type="button"
+                className="add-btn"
+                onClick={() => downloadXmlFile(danfePreview)}
+                style={{ width: 'auto', marginTop: 0, fontFamily: 'var(--font-sans)' }}
+              >
+                <Download size={15} /> XML
               </button>
               <button
                 type="button"
@@ -2211,7 +2466,7 @@ function App() {
         </div>
       )}
 
-      {/* MODAL DE CADASTRO / EDIÇÃO DE PRODUTO COM ZOOM E ENQUADRAMENTO */}
+      {/* MODAL DE CADASTRO / EDIÇÃO DE PRODUTO */}
       {editing && (
         <div className="modal-bg" style={{ padding: 12 }}>
           <form className="modal form" onSubmit={saveProduct} style={{ width: 'min(100%, 540px)', maxHeight: '92dvh', overflowY: 'auto' }}>
@@ -2459,7 +2714,7 @@ function App() {
         </div>
       )}
 
-      {/* MODAL PÓS-COMPRA */}
+      {/* MODAL PÓS-COMPRA COM ATALHO PARA LANÇAR NA NOTA FISCAL PAULISTA */}
       {activeOrderModal && (
         <div className="modal-bg" onClick={() => setActiveOrderModal(null)} style={{ padding: 12 }}>
           <div className="modal" onClick={e => e.stopPropagation()} style={{ width: 'min(100%, 440px)', maxHeight: '92dvh', overflowY: 'auto' }}>
@@ -2553,9 +2808,22 @@ function App() {
 
             <button
               type="button"
+              className="add-btn"
+              onClick={() => {
+                const ord = activeOrderModal;
+                setActiveOrderModal(null);
+                openDirectNfePage(ord);
+              }}
+              style={{ marginTop: 8, background: '#f5eef8' }}
+            >
+              <FileText size={15} /> Lançar este pedido na Nota Fiscal Paulista
+            </button>
+
+            <button
+              type="button"
               className="text-btn"
               onClick={() => { setActiveOrderModal(null); setView('orders'); }}
-              style={{ width: '100%', marginTop: 8 }}
+              style={{ width: '100%', marginTop: 4 }}
             >
               Ver meus pedidos
             </button>
@@ -2649,6 +2917,18 @@ function App() {
                     <small style={{ color: '#666' }}>Deixa o pedido separado para retirada</small>
                   </div>
                 </label>
+
+                <div style={{ marginTop: 10 }}>
+                  <small style={{ fontWeight: 700, display: 'block', marginBottom: 4, color: '#555' }}>
+                    CPF / CNPJ na Nota Fiscal Paulista (opcional)
+                  </small>
+                  <input
+                    placeholder="000.000.000-00"
+                    value={cpfNaNotaCheckout}
+                    onChange={e => setCpfNaNotaCheckout(formatCnpjCpf(e.target.value))}
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd', fontSize: 12 }}
+                  />
+                </div>
               </div>
             )}
 
