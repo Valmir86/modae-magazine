@@ -35,7 +35,11 @@ import {
   Sparkles,
   Download,
   Upload,
-  FileSpreadsheet
+  FileSpreadsheet,
+  ChevronLeft,
+  ChevronRight,
+  SlidersHorizontal,
+  DollarSign
 } from 'lucide-react';
 import './style.css';
 
@@ -49,6 +53,45 @@ const STORE_CONFIG = {
   merchantCity: 'SAO PAULO',
   allowedAdminPhones: ['5511941824692', '11941824692']
 };
+
+const DEFAULT_SLIDES = [
+  {
+    id: 1,
+    eyebrow: 'NOVIDADES E OFERTAS',
+    title: 'Seu estilo. Suas escolhas.',
+    subtitle: 'Moda, acessórios e papelaria para todos os momentos.',
+    buttonText: 'Explorar produtos',
+    targetCategory: 'Todos',
+    onlyOffers: false,
+    bgColor: '#4c125d',
+    image: '',
+    emoji: '🛍️'
+  },
+  {
+    id: 2,
+    eyebrow: 'COLEÇÃO EM ALTA',
+    title: 'Moda masculina & Casual',
+    subtitle: 'Peças versáteis e confortáveis com preços especiais.',
+    buttonText: 'Ver moda masculina',
+    targetCategory: 'Moda masculina',
+    onlyOffers: false,
+    bgColor: '#2c1654',
+    image: '',
+    emoji: '👕'
+  },
+  {
+    id: 3,
+    eyebrow: 'OFERTAS DA SEMANA',
+    title: 'Volta às aulas & Acessórios',
+    subtitle: 'Mochilas, kits escolares, bolsas e relógios em promoção.',
+    buttonText: 'Conferir ofertas',
+    targetCategory: 'Todos',
+    onlyOffers: true,
+    bgColor: '#65157d',
+    image: '',
+    emoji: '🎒'
+  }
+];
 
 function normalizeText(str) {
   return String(str || '')
@@ -167,7 +210,6 @@ function parseNumberBR(raw, fallback = 0) {
     .replace(/\s+/g, '')
     .trim();
   if (!cleaned) return fallback;
-  // Se tiver vírgula e ponto (ex: 1.299,90), remove ponto de milhar e troca vírgula por ponto
   const normalized =
     cleaned.includes(',') && cleaned.includes('.')
       ? cleaned.replace(/\./g, '').replace(',', '.')
@@ -232,12 +274,22 @@ const ProductVisual = ({ item, className = '', imgStyle = {} }) => {
 function App() {
   const [products, setProducts] = useState(() => read('mm_products', seed));
   const [cart, setCart] = useState(() => read('mm_cart', []));
+  const [slides, setSlides] = useState(() => {
+    const saved = read('mm_slides', DEFAULT_SLIDES);
+    return Array.isArray(saved) && saved.length === 3 ? saved : DEFAULT_SLIDES;
+  });
+  const [currentSlide, setCurrentSlide] = useState(0);
+  const [slidePaused, setSlidePaused] = useState(false);
+  const [editingSlide, setEditingSlide] = useState(null);
+  const [slidePreviewImg, setSlidePreviewImg] = useState('');
+
   const [category, setCategory] = useState('Todos');
   const [query, setQuery] = useState('');
   const [onlyOffers, setOnlyOffers] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
 
   const [selected, setSelected] = useState(null);
+  const [selectedQty, setSelectedQty] = useState(1);
   const [zoomItem, setZoomItem] = useState(null);
   const [zoomLevel, setZoomLevel] = useState(1);
   const [drawer, setDrawer] = useState(false);
@@ -281,6 +333,24 @@ function App() {
   useEffect(() => localStorage.setItem('mm_orders', JSON.stringify(orders)), [orders]);
   useEffect(() => localStorage.setItem('mm_admin', JSON.stringify(admin)), [admin]);
   useEffect(() => localStorage.setItem('mm_customer', JSON.stringify(customer)), [customer]);
+  useEffect(() => localStorage.setItem('mm_slides', JSON.stringify(slides)), [slides]);
+
+  // Rotação automática do carrossel de 3 slides na loja
+  useEffect(() => {
+    if (view !== 'store' || slidePaused || slides.length <= 1) return;
+    const timer = setInterval(() => {
+      setCurrentSlide(prev => (prev + 1) % slides.length);
+    }, 4500);
+    return () => clearInterval(timer);
+  }, [view, slidePaused, slides.length]);
+
+  useEffect(() => {
+    setSelectedQty(1);
+  }, [selected]);
+
+  useEffect(() => {
+    setSlidePreviewImg(editingSlide?.image || '');
+  }, [editingSlide]);
 
   useEffect(() => {
     setPreviewImg(editing?.image || '');
@@ -353,6 +423,18 @@ function App() {
     });
   }, [orders, periodMode, filterDay, filterMonth, filterYear]);
 
+  // Cálculo do valor total de produtos cadastrados e em estoque
+  const inventoryTotals = useMemo(() => {
+    const totalStockUnits = products.reduce((sum, p) => sum + Number(p.stock || 0), 0);
+    const totalStockValue = products.reduce((sum, p) => sum + Number(p.price || 0) * Number(p.stock || 0), 0);
+    const totalCatalogUnitSum = products.reduce((sum, p) => sum + Number(p.price || 0), 0);
+    return {
+      totalStockUnits,
+      totalStockValue,
+      totalCatalogUnitSum
+    };
+  }, [products]);
+
   const dashboardStats = useMemo(() => {
     const nonCanceled = filteredOrders.filter(o => o.status !== 'Cancelado');
     const revenue = nonCanceled.reduce((sum, o) => sum + Number(o.total || 0), 0);
@@ -374,7 +456,63 @@ function App() {
   }, [filteredOrders]);
 
   const total = cart.reduce((s, x) => s + x.price * x.qty, 0);
+  const totalCartItems = cart.reduce((s, x) => s + x.qty, 0);
   const say = t => { setNotice(t); setTimeout(() => setNotice(''), 3400); };
+
+  function handleSlideImageUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = event => {
+      const img = new Image();
+      img.onload = () => {
+        // Redimensiona no padrão 1200x420 para banner panorâmico leve e nítido
+        const targetW = 1200;
+        const targetH = 420;
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        const scale = Math.max(targetW / img.width, targetH / img.height);
+        const drawW = img.width * scale;
+        const drawH = img.height * scale;
+        const dx = (targetW - drawW) / 2;
+        const dy = (targetH - drawH) / 2;
+        ctx.drawImage(img, dx, dy, drawW, drawH);
+        setSlidePreviewImg(canvas.toDataURL('image/jpeg', 0.85));
+      };
+      img.src = event.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function handleSaveSlide(e) {
+    e.preventDefault();
+    if (!editingSlide) return;
+    const f = new FormData(e.currentTarget);
+    const updatedSlide = {
+      ...editingSlide,
+      eyebrow: String(f.get('eyebrow') || '').trim(),
+      title: String(f.get('title') || '').trim(),
+      subtitle: String(f.get('subtitle') || '').trim(),
+      buttonText: String(f.get('buttonText') || 'Explorar produtos').trim(),
+      targetCategory: String(f.get('targetCategory') || 'Todos'),
+      onlyOffers: f.get('onlyOffers') === 'on',
+      bgColor: String(f.get('bgColor') || '#4c125d'),
+      emoji: String(f.get('emoji') || '🛍️').trim(),
+      image: slidePreviewImg
+    };
+    setSlides(prev => prev.map(s => (s.id === updatedSlide.id ? updatedSlide : s)));
+    setEditingSlide(null);
+    setSlidePreviewImg('');
+    say(`Slide ${updatedSlide.id} atualizado com sucesso!`);
+  }
+
+  function handleSlideAction(slide) {
+    setCategory(slide.targetCategory || 'Todos');
+    setOnlyOffers(Boolean(slide.onlyOffers));
+    document.getElementById('catalogo')?.scrollIntoView({ behavior: 'smooth' });
+  }
 
   function handleExportExcel() {
     const headers = [
@@ -384,6 +522,7 @@ function App() {
       'Preco',
       'Preco Anterior',
       'Estoque',
+      'Valor Total Estoque',
       'Cores',
       'Tamanhos',
       'Emoji',
@@ -399,6 +538,7 @@ function App() {
         Number(p.price || 0).toFixed(2).replace('.', ','),
         p.old ? Number(p.old).toFixed(2).replace('.', ',') : '',
         Number(p.stock || 0),
+        (Number(p.price || 0) * Number(p.stock || 0)).toFixed(2).replace('.', ','),
         (p.colors || []).join(', '),
         (p.sizes || []).join(', '),
         p.emoji || '🛍️',
@@ -545,12 +685,13 @@ function App() {
     setZoomLevel(1.5);
   }
 
-  function add(p, variant = { color: p.colors?.[0] || 'Único', size: p.sizes?.[0] || 'Único' }) {
+  function add(p, variant = { color: p.colors?.[0] || 'Único', size: p.sizes?.[0] || 'Único' }, addQty = 1) {
+    const qtyToAdd = Math.max(1, Math.min(Number(addQty || 1), p.stock));
     setCart(c => {
       let found = c.find(x => x.id === p.id && x.color === variant.color && x.size === variant.size);
       return found
-        ? c.map(x => x === found ? { ...x, qty: Math.min(x.qty + 1, p.stock) } : x)
-        : [...c, { ...p, ...variant, qty: 1 }];
+        ? c.map(x => x === found ? { ...x, qty: Math.min(x.qty + qtyToAdd, p.stock) } : x)
+        : [...c, { ...p, ...variant, qty: qtyToAdd }];
     });
     setDrawer(true);
     setSelected(null);
@@ -810,6 +951,7 @@ function App() {
   }
 
   const quickSearchTags = ['Camisa polo', 'Mochila', 'Tênis', 'Papelaria', 'Relógio'];
+  const activeSlide = slides[currentSlide] || slides[0];
 
   return (
     <>
@@ -912,7 +1054,7 @@ function App() {
         <nav style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <button onClick={() => setView('customer')}><User size={18} /> Minha conta</button>
           <button onClick={() => setDrawer(true)}>
-            <ShoppingBag size={18} /> Sacola <b className="count">{cart.reduce((s, x) => s + x.qty, 0)}</b>
+            <ShoppingBag size={18} /> Sacola <b className="count">{totalCartItems}</b>
           </button>
         </nav>
       </header>
@@ -946,19 +1088,149 @@ function App() {
 
       {view === 'store' && (
         <>
-          <div className="hero" style={{ padding: 'clamp(20px, 5vw, 48px)', gap: 'clamp(16px, 4vw, 36px)' }}>
-            <div>
-              <span className="eyebrow">NOVIDADES E OFERTAS</span>
-              <h1 style={{ fontSize: 'clamp(1.8rem, 5vw, 3.2rem)' }}>Seu estilo.<br /><em>Suas escolhas.</em></h1>
-              <p>Moda, acessórios e papelaria para todos os momentos.</p>
-              <button className="yellow-btn" onClick={() => document.getElementById('catalogo').scrollIntoView({ behavior: 'smooth' })}>
-                Explorar produtos <span>→</span>
-              </button>
+          {/* SLIDE AUTOMÁTICO DE 3 BANNERS EM TAMANHO PADRÃO DO SITE */}
+          <div
+            className="hero"
+            onMouseEnter={() => setSlidePaused(true)}
+            onMouseLeave={() => setSlidePaused(false)}
+            style={{
+              position: 'relative',
+              minHeight: 'clamp(280px, 36vw, 410px)',
+              padding: 'clamp(24px, 5vw, 52px)',
+              gap: 'clamp(16px, 4vw, 36px)',
+              backgroundColor: activeSlide.bgColor || '#4c125d',
+              backgroundImage: activeSlide.image
+                ? `linear-gradient(90deg, rgba(24, 9, 34, 0.84) 0%, rgba(24, 9, 34, 0.45) 60%, rgba(24, 9, 34, 0.2) 100%), url(${activeSlide.image})`
+                : undefined,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+              transition: 'background-color 0.45s ease'
+            }}
+          >
+            <div style={{ position: 'relative', zIndex: 2, maxWidth: 560 }}>
+              {activeSlide.eyebrow && <span className="eyebrow">{activeSlide.eyebrow}</span>}
+              <h1 style={{ fontSize: 'clamp(1.8rem, 4.8vw, 3.1rem)', lineHeight: 1.08 }}>
+                {activeSlide.title}
+              </h1>
+              <p>{activeSlide.subtitle}</p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <button className="yellow-btn" onClick={() => handleSlideAction(activeSlide)}>
+                  {activeSlide.buttonText || 'Explorar produtos'} <span>→</span>
+                </button>
+                {admin && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingSlide(activeSlide)}
+                    style={{
+                      background: 'rgba(255,255,255,0.18)',
+                      color: '#fff',
+                      border: '1px solid rgba(255,255,255,0.4)',
+                      borderRadius: 999,
+                      padding: '10px 16px',
+                      fontSize: 13,
+                      fontWeight: 700,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <Pencil size={14} /> Editar este slide
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="hero-art">
-              <div className="orbit">M<span>+</span></div>
-              <div className="hero-sticker">OFERTAS<br /><b>ESPECIAIS</b></div>
-              <div className="hero-emoji">🛍️</div>
+
+            {!activeSlide.image && (
+              <div className="hero-art" style={{ position: 'relative', zIndex: 2 }}>
+                <div className="orbit">M<span>+</span></div>
+                <div className="hero-sticker">SLIDE {currentSlide + 1}/3<br /><b>DESTAQUE</b></div>
+                <div className="hero-emoji">{activeSlide.emoji || '🛍️'}</div>
+              </div>
+            )}
+
+            {/* CONTROLES DO SLIDE (ANTERIOR / PRÓXIMO) */}
+            <button
+              type="button"
+              aria-label="Slide anterior"
+              onClick={() => setCurrentSlide(prev => (prev - 1 + slides.length) % slides.length)}
+              style={{
+                position: 'absolute',
+                left: 12,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                zIndex: 3,
+                width: 36,
+                height: 36,
+                borderRadius: '50%',
+                background: 'rgba(0,0,0,0.38)',
+                color: '#fff',
+                border: '1px solid rgba(255,255,255,0.28)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer'
+              }}
+            >
+              <ChevronLeft size={20} />
+            </button>
+
+            <button
+              type="button"
+              aria-label="Próximo slide"
+              onClick={() => setCurrentSlide(prev => (prev + 1) % slides.length)}
+              style={{
+                position: 'absolute',
+                right: 12,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                zIndex: 3,
+                width: 36,
+                height: 36,
+                borderRadius: '50%',
+                background: 'rgba(0,0,0,0.38)',
+                color: '#fff',
+                border: '1px solid rgba(255,255,255,0.28)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer'
+              }}
+            >
+              <ChevronRight size={20} />
+            </button>
+
+            {/* INDICADORES DOS 3 SLIDES */}
+            <div
+              style={{
+                position: 'absolute',
+                bottom: 14,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                zIndex: 3,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8
+              }}
+            >
+              {slides.map((s, idx) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  aria-label={`Ir para slide ${idx + 1}`}
+                  onClick={() => setCurrentSlide(idx)}
+                  style={{
+                    width: currentSlide === idx ? 26 : 10,
+                    height: 10,
+                    borderRadius: 999,
+                    background: currentSlide === idx ? '#ffdb3a' : 'rgba(255,255,255,0.45)',
+                    border: 'none',
+                    transition: 'all 0.25s ease',
+                    cursor: 'pointer',
+                    padding: 0
+                  }}
+                />
+              ))}
             </div>
           </div>
 
@@ -1259,6 +1531,7 @@ function App() {
             <div className="admin-logo">M+ <b>ADMIN</b></div>
             <button className="side-active"><LayoutDashboard size={17} /> Dashboard & Gestão</button>
             <button onClick={() => setEditing({})}><Plus size={17} /> Novo produto</button>
+            <button onClick={() => setEditingSlide(slides[0])}><SlidersHorizontal size={17} /> Editar slides (3)</button>
             <button onClick={handleExportExcel}><Download size={17} /> Exportar Excel</button>
             <button onClick={() => excelInputRef.current?.click()}><Upload size={17} /> Importar Excel</button>
             <button onClick={() => setView('store')}><ShoppingBag size={17} /> Ver loja</button>
@@ -1290,6 +1563,103 @@ function App() {
                   <Download size={15} /> Exportar Excel
                 </button>
                 <button className="primary small" onClick={() => setEditing({})}><Plus size={16} /> Novo produto</button>
+              </div>
+            </div>
+
+            {/* GESTÃO DOS 3 SLIDES DO BANNER PRINCIPAL */}
+            <div
+              style={{
+                background: '#fff',
+                border: '1px solid #e6e6ef',
+                borderRadius: 14,
+                padding: 'clamp(12px, 2.5vw, 18px)',
+                marginBottom: 18
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14 }}>
+                  <SlidersHorizontal size={16} color="#6a1b9a" />
+                  <span>Banners do Slide Principal (3 slides automáticos)</span>
+                </div>
+                <button
+                  type="button"
+                  className="text-btn"
+                  style={{ fontSize: 12 }}
+                  onClick={() => {
+                    setSlides(DEFAULT_SLIDES);
+                    say('Slides restaurados para o padrão.');
+                  }}
+                >
+                  Restaurar padrão
+                </button>
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))',
+                  gap: 12
+                }}
+              >
+                {slides.map((s, idx) => (
+                  <div
+                    key={s.id}
+                    style={{
+                      border: '1px solid #e4dfea',
+                      borderRadius: 12,
+                      overflow: 'hidden',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      background: '#faf9fc'
+                    }}
+                  >
+                    <div
+                      style={{
+                        height: 92,
+                        padding: 12,
+                        color: '#fff',
+                        backgroundColor: s.bgColor || '#4c125d',
+                        backgroundImage: s.image
+                          ? `linear-gradient(90deg, rgba(24,9,34,0.82), rgba(24,9,34,0.35)), url(${s.image})`
+                          : undefined,
+                        backgroundSize: 'cover',
+                        backgroundPosition: 'center',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between'
+                      }}
+                    >
+                      <small style={{ fontSize: 10, fontWeight: 800, opacity: 0.9 }}>
+                        SLIDE {idx + 1} • {s.targetCategory}
+                      </small>
+                      <b style={{ fontSize: 14, lineHeight: 1.2 }}>{s.title}</b>
+                    </div>
+                    <div style={{ padding: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <small style={{ color: '#666', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {s.subtitle}
+                      </small>
+                      <button
+                        type="button"
+                        onClick={() => setEditingSlide(s)}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: 8,
+                          border: '1px solid #ccc',
+                          background: '#fff',
+                          fontSize: 12,
+                          fontWeight: 700,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          cursor: 'pointer',
+                          flexShrink: 0
+                        }}
+                      >
+                        <Pencil size={12} /> Editar
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
@@ -1412,7 +1782,12 @@ function App() {
                 <div>
                   <Package />
                   <small>Itens em estoque</small>
-                  <b>{products.reduce((s, p) => s + p.stock, 0)}</b>
+                  <b>{inventoryTotals.totalStockUnits} un.</b>
+                </div>
+                <div>
+                  <DollarSign />
+                  <small>Valor total em produtos</small>
+                  <b>{money(inventoryTotals.totalStockValue)}</b>
                 </div>
               </div>
             </div>
@@ -1502,9 +1877,11 @@ function App() {
               </div>
             ))}
 
-            <div className="table-head">
+            <div className="table-head" style={{ flexWrap: 'wrap', gap: 8 }}>
               <h3>Produtos cadastrados</h3>
-              <span>{products.length} itens</span>
+              <span>
+                {products.length} produtos • {inventoryTotals.totalStockUnits} un. • Total em estoque: <b>{money(inventoryTotals.totalStockValue)}</b>
+              </span>
             </div>
             <div className="admin-list">
               {products.map(p => (
@@ -1514,7 +1891,9 @@ function App() {
                   </span>
                   <div className="row-name">
                     <b>{p.name}</b>
-                    <small>{p.category} • Estoque: {p.stock}</small>
+                    <small>
+                      {p.category} • Estoque: {p.stock} un. • Subtotal: <b>{money(Number(p.price || 0) * Number(p.stock || 0))}</b>
+                    </small>
                   </div>
                   <b>{money(p.price)}</b>
                   <button onClick={() => setEditing(p)}>Editar</button>
@@ -1524,6 +1903,117 @@ function App() {
             </div>
           </section>
         </main>
+      )}
+
+      {/* MODAL DE EDIÇÃO DE SLIDE NO ADMIN */}
+      {editingSlide && (
+        <div className="modal-bg" onClick={() => setEditingSlide(null)} style={{ padding: 12, zIndex: 85 }}>
+          <form
+            className="modal form"
+            onSubmit={handleSaveSlide}
+            onClick={e => e.stopPropagation()}
+            style={{ width: 'min(100%, 520px)', maxHeight: '92dvh', overflowY: 'auto' }}
+          >
+            <button type="button" className="close" onClick={() => setEditingSlide(null)}><X /></button>
+            <h2>Editar Slide {editingSlide.id} de 3</h2>
+
+            <div style={{ display: 'flex', gap: 6, marginBottom: 4 }}>
+              {slides.map((s, idx) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setEditingSlide(s)}
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: 8,
+                    border: '1px solid #ccc',
+                    background: editingSlide.id === s.id ? '#6a1b9a' : '#f7f5fa',
+                    color: editingSlide.id === s.id ? '#fff' : '#222',
+                    fontWeight: 700,
+                    fontSize: 12,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Slide {idx + 1}
+                </button>
+              ))}
+            </div>
+
+            <label>
+              Imagem de fundo do banner (padrão 1200×420)
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
+                {slidePreviewImg && (
+                  <div style={{ position: 'relative', width: '100%', height: 110, borderRadius: 10, overflow: 'hidden', border: '1px solid #ddd' }}>
+                    <img src={slidePreviewImg} alt="Preview Slide" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <button
+                      type="button"
+                      onClick={() => setSlidePreviewImg('')}
+                      style={{
+                        position: 'absolute',
+                        top: 6,
+                        right: 6,
+                        background: 'rgba(0,0,0,0.7)',
+                        color: '#fff',
+                        borderRadius: 6,
+                        padding: '4px 8px',
+                        fontSize: 11
+                      }}
+                    >
+                      Remover imagem
+                    </button>
+                  </div>
+                )}
+                <input type="file" accept="image/*" onChange={handleSlideImageUpload} />
+              </div>
+            </label>
+
+            <div className="two">
+              <label>
+                Selo superior
+                <input name="eyebrow" defaultValue={editingSlide.eyebrow || ''} placeholder="Ex: NOVIDADES E OFERTAS" />
+              </label>
+              <label>
+                Cor de fundo (se sem foto)
+                <input name="bgColor" type="color" defaultValue={editingSlide.bgColor || '#4c125d'} style={{ height: 42, padding: 4 }} />
+              </label>
+            </div>
+
+            <label>
+              Título principal
+              <input name="title" required defaultValue={editingSlide.title || ''} />
+            </label>
+
+            <label>
+              Subtítulo
+              <input name="subtitle" defaultValue={editingSlide.subtitle || ''} />
+            </label>
+
+            <div className="two">
+              <label>
+                Texto do botão
+                <input name="buttonText" defaultValue={editingSlide.buttonText || 'Explorar produtos'} />
+              </label>
+              <label>
+                Emoji destaque (se sem foto)
+                <input name="emoji" defaultValue={editingSlide.emoji || '🛍️'} />
+              </label>
+            </div>
+
+            <label>
+              Categoria ao clicar no botão
+              <select name="targetCategory" defaultValue={editingSlide.targetCategory || 'Todos'}>
+                {categories.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </label>
+
+            <label className="check">
+              <input type="checkbox" name="onlyOffers" defaultChecked={Boolean(editingSlide.onlyOffers)} />
+              Filtrar apenas produtos em oferta ao clicar
+            </label>
+
+            <button type="submit" className="primary">Salvar slide</button>
+          </form>
+        </div>
       )}
 
       {/* MODAL DE EDIÇÃO DE PAGAMENTO / PEDIDO */}
@@ -1738,7 +2228,7 @@ function App() {
         </div>
       )}
 
-      {/* MODAL DETALHES DO PRODUTO */}
+      {/* MODAL DETALHES DO PRODUTO COM CÁLCULO DO VALOR TOTAL */}
       {selected && (
         <div className="modal-bg" onClick={() => setSelected(null)} style={{ padding: 12 }}>
           <div className="modal product-modal" onClick={e => e.stopPropagation()} style={{ width: 'min(100%, 480px)', maxHeight: '92dvh', overflowY: 'auto' }}>
@@ -1785,12 +2275,46 @@ function App() {
             <small>{selected.category}</small>
             <h2>{selected.name}</h2>
             <p>{selected.description}</p>
-            <b className="price">{money(selected.price)}</b>
+            <b className="price">{money(selected.price)} <small style={{ fontWeight: 500, color: '#666' }}>/ unidade</small></b>
             <label>Cor<select id="color">{selected.colors.map(c => <option key={c}>{c}</option>)}</select></label>
             <label>Tamanho<select id="size">{selected.sizes.map(s => <option key={s}>{s}</option>)}</select></label>
+
+            {selected.stock > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  background: '#f7f3f9',
+                  border: '1px solid #e5d8eb',
+                  borderRadius: 10,
+                  padding: '10px 12px',
+                  marginTop: 8
+                }}
+              >
+                <div>
+                  <small style={{ display: 'block', color: '#666', fontWeight: 700, fontSize: 11 }}>QUANTIDADE</small>
+                  <div className="stepper" style={{ marginTop: 4 }}>
+                    <button type="button" onClick={() => setSelectedQty(q => Math.max(1, q - 1))}><Minus size={13} /></button>
+                    <b>{selectedQty}</b>
+                    <button type="button" onClick={() => setSelectedQty(q => Math.min(selected.stock, q + 1))}><Plus size={13} /></button>
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <small style={{ display: 'block', color: '#666', fontWeight: 700, fontSize: 11 }}>VALOR TOTAL DO PRODUTO</small>
+                  <b style={{ fontSize: 18, color: '#65157d' }}>{money(Number(selected.price || 0) * selectedQty)}</b>
+                </div>
+              </div>
+            )}
+
             <p className="muted">Disponível: {selected.stock} unidades</p>
-            <button className="primary" disabled={!selected.stock} onClick={() => add(selected, { color: document.getElementById('color').value, size: document.getElementById('size').value })}>
-              Adicionar à sacola
+            <button
+              className="primary"
+              disabled={!selected.stock}
+              onClick={() => add(selected, { color: document.getElementById('color').value, size: document.getElementById('size').value }, selectedQty)}
+            >
+              Adicionar à sacola • {money(Number(selected.price || 0) * selectedQty)}
             </button>
           </div>
         </div>
@@ -1979,7 +2503,7 @@ function App() {
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <b>{x.name}</b>
                   <small>{x.color} • {x.size}</small>
-                  <strong>{money(x.price)}</strong>
+                  <strong>{money(x.price)} <small style={{ fontWeight: 500, color: '#666' }}>(Subtotal: {money(x.price * x.qty)})</small></strong>
                   <div className="stepper">
                     <button onClick={() => qty(i, -1)}><Minus size={13} /></button>
                     {x.qty}
@@ -2052,7 +2576,10 @@ function App() {
               </div>
             )}
 
-            <div className="drawer-total"><span>Total</span><b>{money(total)}</b></div>
+            <div className="drawer-total">
+              <span>Total ({totalCartItems} {totalCartItems === 1 ? 'item' : 'itens'})</span>
+              <b>{money(total)}</b>
+            </div>
             <button className="primary full" disabled={!cart.length} onClick={checkout}>
               {paymentMethod === 'pix' ? 'Gerar código Pix' : 'Separar pedido na loja'}
             </button>
