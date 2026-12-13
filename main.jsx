@@ -16,9 +16,80 @@ import {
   LayoutDashboard,
   ArrowLeft,
   CheckCircle2,
-  ImagePlus
+  ImagePlus,
+  Copy,
+  Check,
+  CreditCard,
+  QrCode,
+  MessageCircle,
+  Mail,
+  KeyRound,
+  RefreshCw
 } from 'lucide-react';
 import './style.css';
+
+// ============================================================================
+// CONFIGURAÇÕES DA LOJA E E-MAIL ADMIN (PREENCHA AQUI)
+// ============================================================================
+const STORE_CONFIG = {
+  whatsapp: '5511999999999', // DDI (55) + DDD + Número (somente números)
+  pixKey: '12345678000199',   // Sua chave Pix (CPF, CNPJ, E-mail, Telefone ou Aleatória)
+  merchantName: 'MODA E MAGAZINE', // Máx. 25 caracteres, sem acentos
+  merchantCity: 'SAO PAULO',       // Máx. 15 caracteres, sem acentos
+
+  // E-mails autorizados a entrar na área administrativa
+  allowedAdmins: ['admin@modamagazine.com'],
+
+  // Configuração do EmailJS (Service ID já preenchido)
+  emailjs: {
+    serviceId: 'service_jalungp',
+    templateId: '', // Cole aqui o Template ID (ex: 'template_xxxxxxx')
+    publicKey: ''   // Cole aqui a Public Key (ex: 'xxxxxxxxxxxxxxx')
+  }
+};
+
+// Gera payload Pix Copia e Cola válido (Padrão Banco Central BR Code / EMV)
+function generatePixPayload({ key, name, city, amount, txid = '***' }) {
+  const formatField = (id, value) => {
+    const str = String(value);
+    return id + str.length.toString().padStart(2, '0') + str;
+  };
+
+  const cleanText = (str, max) =>
+    str
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9 ]/g, '')
+      .toUpperCase()
+      .slice(0, max);
+
+  const gui = formatField('00', 'br.gov.bcb.pix');
+  const pixKeyField = formatField('01', key.trim());
+  const merchantAccount = formatField('26', gui + pixKeyField);
+
+  const payloadWithoutCRC = [
+    formatField('00', '01'),
+    merchantAccount,
+    formatField('52', '0000'),
+    formatField('53', '986'),
+    amount > 0 ? formatField('54', Number(amount).toFixed(2)) : '',
+    formatField('58', 'BR'),
+    formatField('59', cleanText(name || 'LOJA', 25)),
+    formatField('60', cleanText(city || 'BRASIL', 15)),
+    formatField('62', formatField('05', cleanText(txid, 25) || '***')),
+    '6304'
+  ].join('');
+
+  let crc = 0xffff;
+  for (let i = 0; i < payloadWithoutCRC.length; i++) {
+    crc ^= payloadWithoutCRC.charCodeAt(i) << 8;
+    for (let j = 0; j < 8; j++) {
+      crc = (crc & 0x8000) !== 0 ? (crc << 1) ^ 0x1021 : crc << 1;
+    }
+  }
+  const crcHex = (crc & 0xffff).toString(16).toUpperCase().padStart(4, '0');
+  return payloadWithoutCRC + crcHex;
+}
 
 const seed = [
   { id: 1, name: 'Camisa Polo Litoral Surf', category: 'Moda masculina', price: 59.90, old: 79.90, colors: ['Preto', 'Branco', 'Azul'], sizes: ['P', 'M', 'G', 'GG'], stock: 24, description: 'Camisa polo casual, confortável e versátil.', emoji: '👕', image: '', offer: true },
@@ -34,7 +105,6 @@ const seed = [
 const money = n => Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const read = (k, f) => { try { return JSON.parse(localStorage.getItem(k)) ?? f; } catch { return f; } };
 
-// Componente auxiliar que exibe a foto se existir, ou o emoji como padrão
 const ProductVisual = ({ item, className = '', imgStyle = {} }) => {
   if (item?.image) {
     return (
@@ -58,7 +128,14 @@ function App() {
   const [drawer, setDrawer] = useState(false);
   const [view, setView] = useState('store');
   const [admin, setAdmin] = useState(() => read('mm_admin', false));
-  const [login, setLogin] = useState({ email: '', password: '' });
+
+  // Estados do Login Admin por Código no E-mail (OTP)
+  const [adminEmail, setAdminEmail] = useState('');
+  const [otpStep, setOtpStep] = useState('email'); // 'email' | 'code'
+  const [otpInput, setOtpInput] = useState('');
+  const [generatedOtp, setGeneratedOtp] = useState({ code: '', expiresAt: 0, demoVisible: false });
+  const [sendingCode, setSendingCode] = useState(false);
+
   const [customer, setCustomer] = useState(() => read('mm_customer', null));
   const [custForm, setCustForm] = useState({ name: '', email: '', phone: '' });
   const [notice, setNotice] = useState('');
@@ -66,13 +143,17 @@ function App() {
   const [previewImg, setPreviewImg] = useState('');
   const [orders, setOrders] = useState(() => read('mm_orders', []));
 
+  // Estados de pagamento e modal pós-compra
+  const [paymentMethod, setPaymentMethod] = useState('pix'); // 'pix' | 'card_store'
+  const [activeOrderModal, setActiveOrderModal] = useState(null);
+  const [copiedPix, setCopiedPix] = useState(false);
+
   useEffect(() => localStorage.setItem('mm_products', JSON.stringify(products)), [products]);
   useEffect(() => localStorage.setItem('mm_cart', JSON.stringify(cart)), [cart]);
   useEffect(() => localStorage.setItem('mm_orders', JSON.stringify(orders)), [orders]);
   useEffect(() => localStorage.setItem('mm_admin', JSON.stringify(admin)), [admin]);
   useEffect(() => localStorage.setItem('mm_customer', JSON.stringify(customer)), [customer]);
 
-  // Sincroniza o preview da imagem ao abrir o modal de criação/edição
   useEffect(() => {
     setPreviewImg(editing?.image || '');
   }, [editing]);
@@ -84,7 +165,7 @@ function App() {
   );
 
   const total = cart.reduce((s, x) => s + x.price * x.qty, 0);
-  const say = t => { setNotice(t); setTimeout(() => setNotice(''), 2800); };
+  const say = t => { setNotice(t); setTimeout(() => setNotice(''), 3200); };
 
   function add(p, variant = { color: p.colors?.[0] || 'Único', size: p.sizes?.[0] || 'Único' }) {
     setCart(c => {
@@ -101,30 +182,175 @@ function App() {
     setCart(c => c.map((x, n) => n === i ? { ...x, qty: Math.max(1, Math.min(x.qty + d, products.find(p => p.id === x.id)?.stock || 99)) } : x));
   }
 
+  // Envia código de 6 dígitos para o e-mail do administrador via EmailJS
+  async function handleSendAdminCode(e) {
+    if (e) e.preventDefault();
+    const normalizedEmail = adminEmail.trim().toLowerCase();
+
+    if (!STORE_CONFIG.allowedAdmins.map(m => m.toLowerCase()).includes(normalizedEmail)) {
+      say('Este e-mail não tem permissão de administrador.');
+      return;
+    }
+
+    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiresAt = Date.now() + 5 * 60 * 1000; // Válido por 5 minutos
+    setSendingCode(true);
+
+    const { serviceId, templateId, publicKey } = STORE_CONFIG.emailjs;
+    const hasEmailJs = serviceId && templateId && publicKey;
+
+    if (hasEmailJs) {
+      try {
+        const res = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            service_id: serviceId,
+            template_id: templateId,
+            user_id: publicKey,
+            template_params: {
+              to_email: normalizedEmail,
+              code,
+              store_name: 'Moda & Magazine'
+            }
+          })
+        });
+        if (!res.ok) throw new Error('Falha no disparo');
+        setGeneratedOtp({ code, expiresAt, demoVisible: false });
+        setOtpStep('code');
+        setOtpInput('');
+        say(`Código enviado para ${normalizedEmail}!`);
+      } catch {
+        say('Erro ao enviar e-mail. Verifique Template ID e Public Key.');
+      } finally {
+        setSendingCode(false);
+      }
+    } else {
+      // Fallback caso templateId ou publicKey ainda não tenham sido preenchidos
+      setTimeout(() => {
+        setGeneratedOtp({ code, expiresAt, demoVisible: true });
+        setOtpStep('code');
+        setOtpInput('');
+        setSendingCode(false);
+        say('Código gerado em modo demonstração!');
+      }, 500);
+    }
+  }
+
+  function handleVerifyAdminCode(e) {
+    e.preventDefault();
+    if (!generatedOtp.code) return;
+
+    if (Date.now() > generatedOtp.expiresAt) {
+      say('Código expirado. Solicite um novo código.');
+      setOtpStep('email');
+      return;
+    }
+
+    if (otpInput.trim() === generatedOtp.code) {
+      setAdmin(true);
+      setView('admin');
+      setOtpStep('email');
+      setOtpInput('');
+      setGeneratedOtp({ code: '', expiresAt: 0, demoVisible: false });
+      say('Acesso administrativo liberado!');
+    } else {
+      say('Código incorreto. Tente novamente.');
+    }
+  }
+
+  function buildWhatsAppUrl(order) {
+    const itemsText = order.items
+      .map(item => `• ${item.qty}x ${item.name} (${item.color} | ${item.size}) — ${money(item.price * item.qty)}`)
+      .join('\n');
+
+    const paymentText =
+      order.paymentMethod === 'pix'
+        ? `💳 *Forma de pagamento:* Pix (Código gerado no site)\n📌 *Status:* Aguardando comprovante Pix`
+        : `💳 *Forma de pagamento:* Cartão na loja\n📌 *Status:* Pedido SEPARADO para retirada/pagamento na loja`;
+
+    const message = [
+      `🛍️ *NOVO PEDIDO - MODA & MAGAZINE*`,
+      `*Pedido:* #${order.id}`,
+      `*Cliente:* ${order.customer.name}`,
+      order.customer.phone ? `*Telefone:* ${order.customer.phone}` : '',
+      ``,
+      `*Itens do pedido:*`,
+      itemsText,
+      ``,
+      `💰 *Total:* ${money(order.total)}`,
+      paymentText
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    return `https://wa.me/${STORE_CONFIG.whatsapp}?text=${encodeURIComponent(message)}`;
+  }
+
   function checkout() {
     if (!cart.length) return;
     if (!customer) {
       setView('customer');
       setDrawer(false);
-      say('Faça seu cadastro para continuar.');
+      say('Preencha seus dados para finalizar o pedido.');
       return;
     }
-    let order = {
-      id: 'MM' + Date.now().toString().slice(-8),
+
+    const orderId = 'MM' + Date.now().toString().slice(-6);
+    const isPix = paymentMethod === 'pix';
+
+    const pixCode = isPix
+      ? generatePixPayload({
+          key: STORE_CONFIG.pixKey,
+          name: STORE_CONFIG.merchantName,
+          city: STORE_CONFIG.merchantCity,
+          amount: total,
+          txid: orderId
+        })
+      : '';
+
+    const order = {
+      id: orderId,
       date: new Date().toLocaleString('pt-BR'),
       customer,
       items: cart,
       total,
-      status: 'Aguardando pagamento'
+      paymentMethod,
+      pixCode,
+      status: isPix ? 'Aguardando Pix' : 'Separado (Pagar na loja)'
     };
+
+    // Abate o estoque dos itens para garantir a separação
+    setProducts(prev =>
+      prev.map(prod => {
+        const boughtQty = cart
+          .filter(c => c.id === prod.id)
+          .reduce((sum, c) => sum + c.qty, 0);
+        return boughtQty > 0 ? { ...prod, stock: Math.max(0, prod.stock - boughtQty) } : prod;
+      })
+    );
+
     setOrders(o => [order, ...o]);
     setCart([]);
     setDrawer(false);
-    setView('orders');
-    say('Pedido registrado em modo demonstração.');
+    setCopiedPix(false);
+    setActiveOrderModal(order);
+
+    window.open(buildWhatsAppUrl(order), '_blank', 'noopener,noreferrer');
   }
 
-  // Lê o arquivo de foto enviado e converte em Base64 (redimensionado para não estourar o localStorage)
+  function copyPixCode(code) {
+    navigator.clipboard.writeText(code);
+    setCopiedPix(true);
+    say('Código Pix copiado!');
+    setTimeout(() => setCopiedPix(false), 3000);
+  }
+
+  function updateOrderStatus(orderId, newStatus) {
+    setOrders(prev => prev.map(o => (o.id === orderId ? { ...o, status: newStatus } : o)));
+    say('Status do pedido atualizado.');
+  }
+
   function handleImageUpload(e) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -223,9 +449,9 @@ function App() {
           </div>
 
           <section className="benefits">
-            <span>✓ Compra fácil</span>
-            <span>✓ Novidades sempre</span>
-            <span>✓ Atendimento próximo</span>
+            <span>✓ Compra fácil pelo WhatsApp</span>
+            <span>✓ Pague via Pix ou na loja</span>
+            <span>✓ Separação rápida</span>
           </section>
 
           <main id="catalogo" className="catalog">
@@ -257,7 +483,9 @@ function App() {
                     <div className="price">
                       {money(p.price)} {p.old > p.price && <del>{money(p.old)}</del>}
                     </div>
-                    <button className="add-btn" onClick={() => setSelected(p)}>Ver opções <Plus size={16} /></button>
+                    <button className="add-btn" disabled={!p.stock} onClick={() => setSelected(p)}>
+                      {p.stock ? <>Ver opções <Plus size={16} /></> : 'Esgotado'}
+                    </button>
                   </div>
                 </article>
               ))}
@@ -269,7 +497,9 @@ function App() {
             <div className="footer-brand">MODA <b>&</b> MAGAZINE</div>
             <p>Moda, acessórios e papelaria em um só lugar.</p>
             <small>© {new Date().getFullYear()} Moda & Magazine. Todos os direitos reservados.</small>
-            <button onClick={() => setView('adminLogin')}>Acesso administrativo</button>
+            <button onClick={() => { setOtpStep('email'); setView(admin ? 'admin' : 'adminLogin'); }}>
+              Acesso administrativo
+            </button>
           </footer>
         </>
       )}
@@ -281,18 +511,28 @@ function App() {
           {customer ? (
             <>
               <p>Olá, <b>{customer.name}</b>!</p>
-              <p>{customer.email}</p>
+              <p>{customer.email} {customer.phone && `• ${customer.phone}`}</p>
               <button className="primary" onClick={() => setView('orders')}>Meus pedidos</button>
               <button className="text-btn" onClick={() => { setCustomer(null); say('Você saiu da conta.'); }}>Sair</button>
             </>
           ) : (
-            <form className="form" onSubmit={e => { e.preventDefault(); setCustomer(custForm); setView('store'); say('Cadastro salvo neste navegador.'); }}>
-              <p>Cadastro rápido para acompanhar suas compras.</p>
+            <form className="form" onSubmit={e => {
+              e.preventDefault();
+              setCustomer(custForm);
+              if (cart.length) {
+                setDrawer(true);
+                setView('store');
+                say('Dados salvos! Agora finalize sua sacola.');
+              } else {
+                setView('store');
+                say('Cadastro salvo neste navegador.');
+              }
+            }}>
+              <p>Informe seus dados para enviarmos o pedido pelo WhatsApp e separarmos suas peças.</p>
               <label>Nome completo<input required value={custForm.name} onChange={e => setCustForm({ ...custForm, name: e.target.value })} /></label>
+              <label>WhatsApp / Telefone<input required placeholder="(11) 99999-9999" value={custForm.phone} onChange={e => setCustForm({ ...custForm, phone: e.target.value })} /></label>
               <label>E-mail<input required type="email" value={custForm.email} onChange={e => setCustForm({ ...custForm, email: e.target.value })} /></label>
-              <label>Telefone<input value={custForm.phone} onChange={e => setCustForm({ ...custForm, phone: e.target.value })} /></label>
-              <button className="primary">Criar cadastro</button>
-              <small>Esta versão inicial salva o cadastro somente neste navegador. Configure o backend antes de receber clientes reais.</small>
+              <button className="primary">Salvar e continuar</button>
             </form>
           )}
         </main>
@@ -303,14 +543,20 @@ function App() {
           <button className="back" onClick={() => setView('store')}><ArrowLeft size={16} /> Voltar à loja</button>
           <h2>Meus pedidos</h2>
           {orders.filter(o => customer && o.customer.email === customer.email).map(o => (
-            <div className="order" key={o.id}>
-              <b>{o.id}</b>
+            <div className="order" key={o.id} style={{ flexWrap: 'wrap', gap: 10 }}>
+              <b>#{o.id}</b>
               <span>{o.date}</span>
+              <span>{o.paymentMethod === 'pix' ? 'Pix' : 'Cartão na loja'}</span>
               <span>{money(o.total)}</span>
-              <span>{o.status}</span>
+              <span style={{ fontWeight: 600, color: o.status.includes('Separado') ? '#2e7d32' : '#6a1b9a' }}>{o.status}</span>
+              <button className="add-btn" style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => setActiveOrderModal(o)}>
+                Ver detalhes / WhatsApp
+              </button>
             </div>
           ))}
-          {!orders.length && <p className="muted">Seus pedidos aparecerão aqui.</p>}
+          {!orders.filter(o => customer && o.customer.email === customer.email).length && (
+            <p className="muted">Seus pedidos aparecerão aqui.</p>
+          )}
         </main>
       )}
 
@@ -319,21 +565,82 @@ function App() {
           <button className="back" onClick={() => setView('store')}><ArrowLeft size={16} /> Voltar à loja</button>
           <div className="admin-mark"><ShieldCheck size={30} /></div>
           <h2>Área administrativa</h2>
-          <p className="muted">Acesso de demonstração local.</p>
-          <form className="form" onSubmit={e => {
-            e.preventDefault();
-            if (login.email === 'admin@modamagazine.com' && login.password === 'Moda@2026!') {
-              setAdmin(true);
-              setView('admin');
-              say('Acesso de demonstração liberado.');
-            } else say('E-mail ou senha incorretos.');
-          }}>
-            <label>E-mail<input type="email" required value={login.email} onChange={e => setLogin({ ...login, email: e.target.value })} /></label>
-            <label>Senha<input type="password" required value={login.password} onChange={e => setLogin({ ...login, password: e.target.value })} /></label>
-            <button className="primary">Entrar</button>
-            <small>Demo: admin@modamagazine.com / Moda@2026!</small>
-            <p className="warning">Não use estas credenciais em produção. O login ainda não possui autenticação de servidor.</p>
-          </form>
+          <p className="muted">Acesso protegido por código de verificação enviado ao e-mail do administrador.</p>
+
+          {otpStep === 'email' ? (
+            <form className="form" onSubmit={handleSendAdminCode}>
+              <label>
+                E-mail do administrador
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <Mail size={16} style={{ position: 'absolute', left: 12, color: '#888' }} />
+                  <input
+                    type="email"
+                    required
+                    placeholder="admin@modamagazine.com"
+                    value={adminEmail}
+                    onChange={e => setAdminEmail(e.target.value)}
+                    style={{ paddingLeft: 36, width: '100%' }}
+                  />
+                </div>
+              </label>
+              <button className="primary" disabled={sendingCode}>
+                {sendingCode ? 'Enviando código...' : 'Enviar código de acesso'}
+              </button>
+              <small>Autorizado: {STORE_CONFIG.allowedAdmins.join(', ')}</small>
+            </form>
+          ) : (
+            <form className="form" onSubmit={handleVerifyAdminCode}>
+              <p style={{ fontSize: 14, margin: 0 }}>
+                Enviamos um código de 6 dígitos para <b>{adminEmail}</b>.
+              </p>
+
+              {generatedOtp.demoVisible && (
+                <div style={{ background: '#fff8e1', border: '1px solid #ffe082', padding: 12, borderRadius: 8, fontSize: 13 }}>
+                  <b style={{ color: '#f57f17', display: 'block', marginBottom: 2 }}>Modo Demonstração (preencha Template ID e Public Key)</b>
+                  Seu código de acesso é: <b style={{ fontSize: 18, letterSpacing: 2, color: '#111' }}>{generatedOtp.code}</b>
+                </div>
+              )}
+
+              <label>
+                Código de 6 dígitos
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <KeyRound size={16} style={{ position: 'absolute', left: 12, color: '#888' }} />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                    placeholder="000000"
+                    value={otpInput}
+                    onChange={e => setOtpInput(e.target.value.replace(/\D/g, ''))}
+                    style={{ paddingLeft: 36, letterSpacing: 4, fontWeight: 700, fontSize: 18, width: '100%' }}
+                  />
+                </div>
+              </label>
+
+              <button className="primary">Validar e entrar</button>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6 }}>
+                <button
+                  type="button"
+                  className="text-btn"
+                  onClick={() => { setOtpStep('email'); setOtpInput(''); }}
+                  style={{ fontSize: 13 }}
+                >
+                  Trocar e-mail
+                </button>
+                <button
+                  type="button"
+                  className="text-btn"
+                  disabled={sendingCode}
+                  onClick={() => handleSendAdminCode()}
+                  style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                >
+                  <RefreshCw size={13} /> Reenviar código
+                </button>
+              </div>
+            </form>
+          )}
         </main>
       )}
 
@@ -360,7 +667,36 @@ function App() {
               <div><Tag /><small>Itens em estoque</small><b>{products.reduce((s, p) => s + p.stock, 0)}</b></div>
               <div><CheckCircle2 /><small>Vendas registradas</small><b>{money(orders.reduce((s, o) => s + o.total, 0))}</b></div>
             </div>
-            <div className="table-head">
+
+            <h3 className="orders-title">Pedidos e Separação</h3>
+            {!orders.length && <p className="muted" style={{ marginBottom: 20 }}>Nenhum pedido recebido ainda.</p>}
+            {orders.map(o => (
+              <div className="order" key={o.id} style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', flexWrap: 'wrap', gap: 8 }}>
+                  <div>
+                    <b>#{o.id}</b> — <span>{o.customer.name}</span> {o.customer.phone && <small>({o.customer.phone})</small>}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <b>{money(o.total)}</b>
+                    <select
+                      value={o.status}
+                      onChange={e => updateOrderStatus(o.id, e.target.value)}
+                      style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #ccc', fontWeight: 600 }}
+                    >
+                      <option value="Aguardando Pix">Aguardando Pix</option>
+                      <option value="Pix Pago - Separado">Pix Pago - Separado</option>
+                      <option value="Separado (Pagar na loja)">Separado (Pagar na loja)</option>
+                      <option value="Entregue / Concluído">Entregue / Concluído</option>
+                    </select>
+                  </div>
+                </div>
+                <small style={{ color: '#555' }}>
+                  Pagamento: <b>{o.paymentMethod === 'pix' ? 'Pix' : 'Cartão na loja'}</b> • Itens: {o.items.map(i => `${i.qty}x ${i.name} (${i.color}/${i.size})`).join(', ')}
+                </small>
+              </div>
+            ))}
+
+            <div className="table-head" style={{ marginTop: 24 }}>
               <h3>Produtos cadastrados</h3>
               <span>{products.length} itens</span>
             </div>
@@ -380,15 +716,6 @@ function App() {
                 </div>
               ))}
             </div>
-            <h3 className="orders-title">Pedidos recentes</h3>
-            {orders.map(o => (
-              <div className="order" key={o.id}>
-                <b>{o.id}</b>
-                <span>{o.customer.name}</span>
-                <span>{money(o.total)}</span>
-                <span>{o.status}</span>
-              </div>
-            ))}
           </section>
         </main>
       )}
@@ -399,7 +726,6 @@ function App() {
             <button type="button" className="close" onClick={() => setEditing(null)}><X /></button>
             <h2>{editing.id ? 'Editar produto' : 'Novo produto'}</h2>
 
-            {/* Campo de foto do produto com preview */}
             <label>
               Foto do produto
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '6px' }}>
@@ -481,6 +807,86 @@ function App() {
         </div>
       )}
 
+      {activeOrderModal && (
+        <div className="modal-bg" onClick={() => setActiveOrderModal(null)}>
+          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 440 }}>
+            <button className="close" onClick={() => setActiveOrderModal(null)}><X /></button>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#2e7d32', marginBottom: 6 }}>
+              <CheckCircle2 size={24} />
+              <h2 style={{ margin: 0 }}>Pedido #{activeOrderModal.id}</h2>
+            </div>
+
+            {activeOrderModal.paymentMethod === 'pix' ? (
+              <>
+                <p style={{ fontSize: 14, color: '#444' }}>
+                  Copie o código <b>Pix Copia e Cola</b> abaixo para pagar no app do seu banco e envie o comprovante no WhatsApp da loja.
+                </p>
+
+                <div style={{ background: '#f5f6fa', padding: 12, borderRadius: 10, border: '1px solid #e0e0e0', margin: '12px 0' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                    <small style={{ fontWeight: 700, color: '#555' }}>PIX COPIA E COLA</small>
+                    <b style={{ color: '#111' }}>{money(activeOrderModal.total)}</b>
+                  </div>
+                  <textarea
+                    readOnly
+                    value={activeOrderModal.pixCode}
+                    rows={3}
+                    style={{ width: '100%', fontSize: 12, padding: 8, borderRadius: 6, border: '1px solid #ccc', resize: 'none', fontFamily: 'monospace' }}
+                  />
+                  <button
+                    type="button"
+                    className="primary full"
+                    onClick={() => copyPixCode(activeOrderModal.pixCode)}
+                    style={{ marginTop: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+                  >
+                    {copiedPix ? <><Check size={16} /> Código Pix copiado!</> : <><Copy size={16} /> Copiar código Pix</>}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div style={{ background: '#e8f5e9', padding: 14, borderRadius: 10, border: '1px solid #c8e6c9', margin: '12px 0' }}>
+                <b style={{ color: '#1b5e20', display: 'block', marginBottom: 4 }}>
+                  ✓ Pedido marcado como SEPARADO!
+                </b>
+                <p style={{ margin: 0, fontSize: 14, color: '#2e7d32' }}>
+                  Suas peças já foram reservadas no estoque. Basta comparecer à loja para efetuar o pagamento no cartão ({money(activeOrderModal.total)}) e retirar.
+                </p>
+              </div>
+            )}
+
+            <a
+              href={buildWhatsAppUrl(activeOrderModal)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="primary full"
+              style={{
+                background: '#25D366',
+                color: '#fff',
+                textDecoration: 'none',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                marginTop: 10
+              }}
+            >
+              <MessageCircle size={18} />
+              {activeOrderModal.paymentMethod === 'pix' ? 'Enviar comprovante no WhatsApp' : 'Confirmar retirada no WhatsApp'}
+            </a>
+
+            <button
+              type="button"
+              className="text-btn"
+              onClick={() => { setActiveOrderModal(null); setView('orders'); }}
+              style={{ width: '100%', marginTop: 8 }}
+            >
+              Ver meus pedidos
+            </button>
+          </div>
+        </div>
+      )}
+
       {drawer && (
         <div className="drawer-bg" onClick={() => setDrawer(false)}>
           <aside className="drawer" onClick={e => e.stopPropagation()}>
@@ -507,10 +913,72 @@ function App() {
               </div>
             ))}
             {!cart.length && <p className="empty">Sua sacola está vazia.</p>}
-            <div className="drawer-total"><span>Subtotal</span><b>{money(total)}</b></div>
-            <p className="muted">Frete calculado na etapa de entrega (integração pendente).</p>
-            <button className="primary full" disabled={!cart.length} onClick={checkout}>Continuar compra</button>
-            <small className="warning">Checkout demonstrativo: não cobra pagamentos reais.</small>
+
+            {cart.length > 0 && (
+              <div style={{ margin: '14px 0', padding: '12px', background: '#f8f8fb', borderRadius: 10, border: '1px solid #ececf2' }}>
+                <small style={{ fontWeight: 700, display: 'block', marginBottom: 8, color: '#444' }}>
+                  COMO DESEJA PAGAR?
+                </small>
+
+                <label
+                  onClick={() => setPaymentMethod('pix')}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '10px',
+                    borderRadius: 8,
+                    border: paymentMethod === 'pix' ? '2px solid #6a1b9a' : '1px solid #ddd',
+                    background: paymentMethod === 'pix' ? '#f3e5f5' : '#fff',
+                    cursor: 'pointer',
+                    marginBottom: 8
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="payment"
+                    checked={paymentMethod === 'pix'}
+                    onChange={() => setPaymentMethod('pix')}
+                  />
+                  <QrCode size={18} color="#6a1b9a" />
+                  <div>
+                    <b style={{ display: 'block', fontSize: 13 }}>Pix (Gerar código agora)</b>
+                    <small style={{ color: '#666' }}>Gera o Pix Copia e Cola e envia no WhatsApp</small>
+                  </div>
+                </label>
+
+                <label
+                  onClick={() => setPaymentMethod('card_store')}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '10px',
+                    borderRadius: 8,
+                    border: paymentMethod === 'card_store' ? '2px solid #6a1b9a' : '1px solid #ddd',
+                    background: paymentMethod === 'card_store' ? '#f3e5f5' : '#fff',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="payment"
+                    checked={paymentMethod === 'card_store'}
+                    onChange={() => setPaymentMethod('card_store')}
+                  />
+                  <CreditCard size={18} color="#6a1b9a" />
+                  <div>
+                    <b style={{ display: 'block', fontSize: 13 }}>Cartão (Pagar na loja)</b>
+                    <small style={{ color: '#666' }}>Deixa o pedido separado para retirada</small>
+                  </div>
+                </label>
+              </div>
+            )}
+
+            <div className="drawer-total"><span>Total</span><b>{money(total)}</b></div>
+            <button className="primary full" disabled={!cart.length} onClick={checkout}>
+              {paymentMethod === 'pix' ? 'Gerar Pix e enviar no WhatsApp' : 'Separar pedido e ir p/ WhatsApp'}
+            </button>
           </aside>
         </div>
       )}
