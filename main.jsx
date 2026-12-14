@@ -42,7 +42,8 @@ import {
   Store,
   MessageCircle,
   Send,
-  Move
+  Move,
+  RotateCcw
 } from 'lucide-react';
 import './style.css';
 
@@ -51,7 +52,7 @@ import './style.css';
 // ============================================================================
 const STORE_CONFIG = {
   whatsapp: '5511941824692',
-  adminWhatsappDisplay: '+55 (11) 94182-4692',
+  adminWhatsappDisplay: '11941824692',
   pixKey: '+5511941824692',
   merchantName: 'MODA E MAGAZINE',
   merchantCity: 'SAO PAULO',
@@ -335,6 +336,8 @@ function App() {
   const [view, setView] = useState('store'); // 'store' | 'customer' | 'orders' | 'adminLogin' | 'admin'
   const [admin, setAdmin] = useState(() => read('mm_admin', false));
   const [adminSection, setAdminSection] = useState('overview'); // 'overview' | 'products' | 'slides'
+  const [adminProductSearch, setAdminProductSearch] = useState('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState('todos');
 
   // WhatsApp / FAQ flutuante no canto inferior direito
   const [waWidgetOpen, setWaWidgetOpen] = useState(false);
@@ -342,8 +345,8 @@ function App() {
   const [customWaQuestion, setCustomWaQuestion] = useState('');
   const [botReplyText, setBotReplyText] = useState(FAQ_BOT_ITEMS[0].answer);
 
-  // Estados do Login Admin: envia código para o WhatsApp do número cadastrado e valida no site
-  const [adminPhone, setAdminPhone] = useState(() => read('mm_admin_phone', STORE_CONFIG.adminWhatsappDisplay));
+  // Login Admin: envia código para o WhatsApp sem exibir o número cadastrado na tela
+  const [adminPhone, setAdminPhone] = useState('');
   const [otpStep, setOtpStep] = useState('phone');
   const [otpInput, setOtpInput] = useState('');
   const [generatedOtp, setGeneratedOtp] = useState({ code: '', expiresAt: 0 });
@@ -382,7 +385,6 @@ function App() {
   useEffect(() => localStorage.setItem('mm_admin', JSON.stringify(admin)), [admin]);
   useEffect(() => localStorage.setItem('mm_customer', JSON.stringify(customer)), [customer]);
   useEffect(() => localStorage.setItem('mm_slides', JSON.stringify(slides)), [slides]);
-  useEffect(() => localStorage.setItem('mm_admin_phone', JSON.stringify(adminPhone)), [adminPhone]);
 
   // Rotação automática do carrossel de 3 slides na loja
   useEffect(() => {
@@ -467,15 +469,24 @@ function App() {
     });
   }, [products, category, query, onlyOffers]);
 
+  const filteredAdminProducts = useMemo(() => {
+    const term = normalizeText(adminProductSearch);
+    if (!term) return products;
+    return products.filter(p =>
+      normalizeText(`${p.name} ${p.category} ${p.id}`).includes(term)
+    );
+  }, [products, adminProductSearch]);
+
   const filteredOrders = useMemo(() => {
     return orders.filter(o => {
       const iso = extractOrderISODate(o);
-      if (periodMode === 'day') return iso === filterDay;
-      if (periodMode === 'month') return iso.startsWith(filterMonth);
-      if (periodMode === 'year') return iso.startsWith(filterYear);
+      if (periodMode === 'day' && iso !== filterDay) return false;
+      if (periodMode === 'month' && !iso.startsWith(filterMonth)) return false;
+      if (periodMode === 'year' && !iso.startsWith(filterYear)) return false;
+      if (orderStatusFilter !== 'todos' && o.status !== orderStatusFilter) return false;
       return true;
     });
-  }, [orders, periodMode, filterDay, filterMonth, filterYear]);
+  }, [orders, periodMode, filterDay, filterMonth, filterYear, orderStatusFilter]);
 
   // Cálculo do valor total de produtos cadastrados e em estoque
   const inventoryTotals = useMemo(() => {
@@ -510,6 +521,16 @@ function App() {
   const total = cart.reduce((s, x) => s + x.price * x.qty, 0);
   const totalCartItems = cart.reduce((s, x) => s + x.qty, 0);
   const say = t => { setNotice(t); setTimeout(() => setNotice(''), 4000); };
+
+  function handleLogoutAdmin() {
+    setAdmin(false);
+    setOtpStep('phone');
+    setOtpInput('');
+    setAdminPhone('');
+    setMobileMenuOpen(false);
+    setView('store');
+    say('Você saiu do painel administrativo.');
+  }
 
   function handleSelectFaq(item) {
     setSelectedFaqId(item.id);
@@ -800,28 +821,28 @@ function App() {
     setCart(c => c.map((x, n) => n === i ? { ...x, qty: Math.max(1, Math.min(x.qty + d, products.find(p => p.id === x.id)?.stock || 99)) } : x));
   }
 
-  // Gera o código e abre o WhatsApp do número cadastrado para você receber no celular (sem exibir o código na tela do site)
+  // Gera o código e abre o WhatsApp do número autorizado sem exibir o número na tela
   function handleSendCodeToWhatsApp(e) {
     if (e) e.preventDefault();
-    const phoneToUse = adminPhone || STORE_CONFIG.adminWhatsappDisplay;
-    const normalized = normalizePhone(phoneToUse);
+    const typedNormalized = normalizePhone(adminPhone);
     const allowedNormalized = STORE_CONFIG.allowedAdminPhones.map(normalizePhone);
+    const targetPhone = typedNormalized || allowedNormalized[0];
 
-    if (!normalized || !allowedNormalized.includes(normalized)) {
-      say('Número de administrador não autorizado.');
+    if (!targetPhone || !allowedNormalized.includes(targetPhone)) {
+      say('Número não autorizado para acesso administrativo.');
       return;
     }
 
     const code = Math.floor(100000 + Math.random() * 900000).toString();
     const expiresAt = Date.now() + 5 * 60 * 1000;
     const message = `MODA & MAGAZINE - Seu código de acesso administrativo é: ${code} (válido por 5 minutos).`;
-    const waUrl = `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
+    const waUrl = `https://wa.me/${targetPhone}?text=${encodeURIComponent(message)}`;
 
     setGeneratedOtp({ code, expiresAt });
     setOtpStep('code');
     setOtpInput('');
     window.open(waUrl, '_blank', 'noopener,noreferrer');
-    say('Código enviado para o WhatsApp do número cadastrado! Digite o código recebido aqui.');
+    say('Código enviado para o WhatsApp! Digite o código recebido no celular.');
   }
 
   function handleVerifyAdminCode(e) {
@@ -840,6 +861,7 @@ function App() {
       setView('admin');
       setOtpStep('phone');
       setOtpInput('');
+      setAdminPhone('');
       setGeneratedOtp({ code: '', expiresAt: 0 });
       say('Acesso administrativo liberado!');
     } else {
@@ -1129,7 +1151,7 @@ function App() {
         </nav>
       </header>
 
-      {/* MENU MOBILE RESPONSIVO */}
+      {/* MENU MOBILE RESPONSIVO (INCLUI TODAS AS OPÇÕES DO ADMIN QUANDO LOGADO) */}
       {mobileMenuOpen && (
         <div className="drawer-bg" onClick={() => setMobileMenuOpen(false)}>
           <aside className="drawer" onClick={e => e.stopPropagation()} style={{ width: 'min(85vw, 320px)' }}>
@@ -1137,21 +1159,56 @@ function App() {
               <h2>Menu</h2>
               <button onClick={() => setMobileMenuOpen(false)}><X /></button>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <button className="add-btn" onClick={() => { setView('store'); setMobileMenuOpen(false); }}>Loja</button>
               <button className="add-btn" onClick={() => { setView('customer'); setMobileMenuOpen(false); }}>Minha conta</button>
               <button className="add-btn" onClick={() => { setView('orders'); setMobileMenuOpen(false); }}>Meus pedidos</button>
-              <button
-                className="add-btn"
-                onClick={() => {
-                  setOtpStep('phone');
-                  setAdminSection('overview');
-                  setView(admin ? 'admin' : 'adminLogin');
-                  setMobileMenuOpen(false);
-                }}
-              >
-                Painel Administrativo
-              </button>
+
+              {admin ? (
+                <>
+                  <hr style={{ border: 'none', borderTop: '1px solid #ece4f0', margin: '4px 0' }} />
+                  <small style={{ fontWeight: 800, color: '#65157d', fontSize: 11 }}>PAINEL ADMINISTRATIVO</small>
+                  <button className="add-btn" onClick={() => { setView('admin'); setAdminSection('overview'); setMobileMenuOpen(false); }}>
+                    Vendas & Resumo
+                  </button>
+                  <button className="add-btn" onClick={() => { setView('admin'); setAdminSection('products'); setMobileMenuOpen(false); }}>
+                    Produtos ({products.length})
+                  </button>
+                  <button className="add-btn" onClick={() => { setView('admin'); setAdminSection('slides'); setMobileMenuOpen(false); }}>
+                    Slides (3)
+                  </button>
+                  <button className="add-btn" onClick={() => { setView('admin'); setEditing({}); setMobileMenuOpen(false); }}>
+                    Novo produto
+                  </button>
+                  <button className="add-btn" onClick={() => { handleExportExcel(); setMobileMenuOpen(false); }}>
+                    Exportar Excel
+                  </button>
+                  <button className="add-btn" onClick={() => { setView('admin'); excelInputRef.current?.click(); setMobileMenuOpen(false); }}>
+                    Importar Excel
+                  </button>
+                  <button
+                    type="button"
+                    className="danger"
+                    onClick={handleLogoutAdmin}
+                    style={{ padding: '10px 12px', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    Sair do Admin
+                  </button>
+                </>
+              ) : (
+                <button
+                  className="add-btn"
+                  onClick={() => {
+                    setOtpStep('phone');
+                    setAdminPhone('');
+                    setAdminSection('overview');
+                    setView('adminLogin');
+                    setMobileMenuOpen(false);
+                  }}
+                >
+                  Painel Administrativo
+                </button>
+              )}
             </div>
           </aside>
         </div>
@@ -1430,7 +1487,7 @@ function App() {
             <div className="footer-brand">MODA <b>&</b> MAGAZINE</div>
             <p>Moda, acessórios e papelaria em um só lugar.</p>
             <small>© {new Date().getFullYear()} Moda & Magazine. Todos os direitos reservados.</small>
-            <button onClick={() => { setOtpStep('phone'); setAdminSection('overview'); setView(admin ? 'admin' : 'adminLogin'); }}>
+            <button onClick={() => { setOtpStep('phone'); setAdminPhone(''); setAdminSection('overview'); setView(admin ? 'admin' : 'adminLogin'); }}>
               Acesso administrativo
             </button>
           </footer>
@@ -1493,27 +1550,27 @@ function App() {
         </main>
       )}
 
-      {/* LOGIN ADMINISTRATIVO: ENVIA CÓDIGO PARA O WHATSAPP DO CELULAR CADASTRADO E VALIDA NO SITE */}
+      {/* LOGIN ADMINISTRATIVO: SEM EXIBIR O NÚMERO CADASTRADO NA TELA */}
       {view === 'adminLogin' && (
         <main className="panel narrow" style={{ width: 'min(94%, 480px)', margin: '24px auto', padding: 'clamp(16px, 4vw, 28px)' }}>
           <button className="back" onClick={() => setView('store')}><ArrowLeft size={16} /> Voltar à loja</button>
           <div className="admin-mark"><ShieldCheck size={30} /></div>
           <h2>Área administrativa</h2>
-          <p className="muted">Celular cadastrado: <b>{adminPhone || STORE_CONFIG.adminWhatsappDisplay}</b>.</p>
+          <p className="muted">Envie o código de acesso para o WhatsApp e digite-o aqui para entrar.</p>
 
           {otpStep === 'phone' ? (
             <form className="form" onSubmit={handleSendCodeToWhatsApp}>
               <label>
-                WhatsApp do celular cadastrado
+                WhatsApp para receber o código (opcional)
                 <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                   <Phone size={16} style={{ position: 'absolute', left: 12, color: '#65157d' }} />
                   <input
                     type="tel"
                     inputMode="tel"
-                    required
+                    placeholder="Enviar para o número cadastrado"
                     value={adminPhone}
                     onChange={e => setAdminPhone(e.target.value)}
-                    style={{ paddingLeft: 36, width: '100%', fontWeight: 700 }}
+                    style={{ paddingLeft: 36, width: '100%', fontWeight: 600 }}
                   />
                 </div>
               </label>
@@ -1528,7 +1585,7 @@ function App() {
           ) : (
             <form className="form" onSubmit={handleVerifyAdminCode}>
               <p style={{ fontSize: 13, color: '#444', margin: 0 }}>
-                Enviamos o código para o WhatsApp de <b>{adminPhone}</b>. Digite o código recebido no celular:
+                Enviamos o código para o WhatsApp. Digite o código de 6 dígitos recebido no celular:
               </p>
 
               <label>
@@ -1557,7 +1614,7 @@ function App() {
                   onClick={() => { setOtpStep('phone'); setOtpInput(''); }}
                   style={{ fontSize: 13 }}
                 >
-                  Alterar número
+                  Voltar
                 </button>
                 <button
                   type="button"
@@ -1573,7 +1630,7 @@ function App() {
         </main>
       )}
 
-      {/* PAINEL ADMINISTRATIVO FUTURÍSTICO E ORGANIZADO PARA TELAS PEQUENAS */}
+      {/* PAINEL ADMINISTRATIVO FUTURÍSTICO COM MENU COMPLETO EM TELAS MENORES */}
       {view === 'admin' && admin && (
         <main
           className="admin"
@@ -1626,7 +1683,7 @@ function App() {
             <button onClick={() => setView('store')} style={{ color: '#d8cef0' }}>
               <Store size={17} /> Ver loja
             </button>
-            <button onClick={() => { setAdmin(false); setView('store'); }} style={{ color: '#fda4af' }}>
+            <button onClick={handleLogoutAdmin} style={{ color: '#fda4af' }}>
               <LogOut size={17} /> Sair
             </button>
           </aside>
@@ -1640,14 +1697,14 @@ function App() {
               style={{ display: 'none' }}
             />
 
-            {/* MENU SUPERIOR FUTURÍSTICO E COMPACTO PARA TELAS PEQUENAS */}
+            {/* MENU SUPERIOR FUTURÍSTICO COM TODAS AS OPÇÕES DO ADMIN PARA TELAS MENORES */}
             <div
               style={{
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 10,
-                background: 'rgba(26, 18, 48, 0.85)',
-                border: '1px solid rgba(34, 211, 238, 0.25)',
+                background: 'rgba(26, 18, 48, 0.9)',
+                border: '1px solid rgba(34, 211, 238, 0.28)',
                 boxShadow: '0 8px 28px rgba(0, 0, 0, 0.35)',
                 borderRadius: 16,
                 padding: '12px',
@@ -1657,34 +1714,74 @@ function App() {
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
                 <div>
                   <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.4, color: '#22d3ee', textTransform: 'uppercase' }}>
-                    CONTROLE FUTURÍSTICO • {adminPhone || STORE_CONFIG.adminWhatsappDisplay}
+                    CONTROLE FUTURÍSTICO • ADM ATIVO
                   </span>
                   <h2 style={{ margin: '2px 0 0', fontSize: 'clamp(1.15rem, 3.5vw, 1.5rem)', color: '#fff' }}>
                     Painel Administrativo
                   </h2>
                 </div>
-                <button
-                  type="button"
-                  className="primary small"
-                  onClick={() => setEditing({})}
-                  style={{ background: 'linear-gradient(90deg, #7c3aed, #06b6d4)', color: '#fff', border: 'none' }}
-                >
-                  <Plus size={15} /> Novo produto
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="primary small"
+                    onClick={() => setEditing({})}
+                    style={{ background: 'linear-gradient(90deg, #7c3aed, #06b6d4)', color: '#fff', border: 'none' }}
+                  >
+                    <Plus size={14} /> Novo produto
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setView('store')}
+                    style={{
+                      padding: '7px 10px',
+                      borderRadius: 9,
+                      border: '1px solid rgba(255,255,255,0.18)',
+                      background: 'rgba(255,255,255,0.06)',
+                      color: '#f3efff',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <Store size={14} /> Ver loja
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLogoutAdmin}
+                    style={{
+                      padding: '7px 10px',
+                      borderRadius: 9,
+                      border: '1px solid rgba(251, 113, 133, 0.45)',
+                      background: 'rgba(225, 29, 72, 0.18)',
+                      color: '#fda4af',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <LogOut size={14} /> Sair
+                  </button>
+                </div>
               </div>
 
-              {/* ABAS EM GRADE PARA FACILITAR O TOQUE NO CELULAR */}
+              {/* ABAS PRINCIPAIS DO ADMIN */}
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(105px, 1fr))',
                   gap: 6
                 }}
               >
                 {[
-                  { id: 'overview', label: 'Vendas', icon: LayoutDashboard },
-                  { id: 'products', label: 'Produtos', icon: Package },
-                  { id: 'slides', label: '3 Slides', icon: SlidersHorizontal }
+                  { id: 'overview', label: 'Vendas & Resumo', icon: LayoutDashboard },
+                  { id: 'products', label: `Produtos (${products.length})`, icon: Package },
+                  { id: 'slides', label: 'Slides (3)', icon: SlidersHorizontal }
                 ].map(item => {
                   const IconComp = item.icon;
                   const active = adminSection === item.id;
@@ -1714,11 +1811,11 @@ function App() {
                 })}
               </div>
 
-              {/* AÇÕES EXCEL EM GRADE RESPONSIVA */}
+              {/* AÇÕES EXCEL E CATÁLOGO EM GRADE RESPONSIVA */}
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(100px, 1fr))',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
                   gap: 6
                 }}
               >
@@ -1760,7 +1857,7 @@ function App() {
                     cursor: 'pointer'
                   }}
                 >
-                  <Upload size={13} /> Importar
+                  <Upload size={13} /> Importar Excel
                 </button>
                 <button
                   type="button"
@@ -1780,7 +1877,32 @@ function App() {
                     cursor: 'pointer'
                   }}
                 >
-                  <Download size={13} /> Exportar
+                  <Download size={13} /> Exportar Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm('Restaurar os 8 produtos iniciais da loja?')) {
+                      setProducts(seed);
+                      say('Catálogo inicial restaurado.');
+                    }
+                  }}
+                  style={{
+                    padding: '7px 8px',
+                    borderRadius: 9,
+                    border: '1px solid rgba(251, 191, 36, 0.35)',
+                    background: 'rgba(245, 158, 11, 0.12)',
+                    color: '#fde68a',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 4,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <RotateCcw size={13} /> Padrão
                 </button>
               </div>
             </div>
@@ -1934,48 +2056,62 @@ function App() {
                     </div>
                   </div>
 
-                  {periodMode !== 'all' && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                      <Calendar size={16} color="#22d3ee" />
-                      {periodMode === 'day' && (
-                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
-                          Dia:
-                          <input
-                            type="date"
-                            value={filterDay}
-                            onChange={e => setFilterDay(e.target.value)}
-                            style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #555', background: '#120d22', color: '#fff' }}
-                          />
-                        </label>
-                      )}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    {periodMode !== 'all' && <Calendar size={16} color="#22d3ee" />}
+                    {periodMode === 'day' && (
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
+                        Dia:
+                        <input
+                          type="date"
+                          value={filterDay}
+                          onChange={e => setFilterDay(e.target.value)}
+                          style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #555', background: '#120d22', color: '#fff' }}
+                        />
+                      </label>
+                    )}
 
-                      {periodMode === 'month' && (
-                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
-                          Mês:
-                          <input
-                            type="month"
-                            value={filterMonth}
-                            onChange={e => setFilterMonth(e.target.value)}
-                            style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #555', background: '#120d22', color: '#fff' }}
-                          />
-                        </label>
-                      )}
+                    {periodMode === 'month' && (
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
+                        Mês:
+                        <input
+                          type="month"
+                          value={filterMonth}
+                          onChange={e => setFilterMonth(e.target.value)}
+                          style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #555', background: '#120d22', color: '#fff' }}
+                        />
+                      </label>
+                    )}
 
-                      {periodMode === 'year' && (
-                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
-                          Ano:
-                          <input
-                            type="number"
-                            min="2020"
-                            max="2099"
-                            value={filterYear}
-                            onChange={e => setFilterYear(e.target.value)}
-                            style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #555', background: '#120d22', color: '#fff', width: 100 }}
-                          />
-                        </label>
-                      )}
-                    </div>
-                  )}
+                    {periodMode === 'year' && (
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
+                        Ano:
+                        <input
+                          type="number"
+                          min="2020"
+                          max="2099"
+                          value={filterYear}
+                          onChange={e => setFilterYear(e.target.value)}
+                          style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #555', background: '#120d22', color: '#fff', width: 100 }}
+                        />
+                      </label>
+                    )}
+
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, marginLeft: 'auto' }}>
+                      Status:
+                      <select
+                        value={orderStatusFilter}
+                        onChange={e => setOrderStatusFilter(e.target.value)}
+                        style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #4c3b7a', background: '#120d22', color: '#fff', fontSize: 12 }}
+                      >
+                        <option value="todos">Todos os status</option>
+                        <option value="Aguardando Pix">Aguardando Pix</option>
+                        <option value="Pix Pago - Separado">Pix Pago - Separado</option>
+                        <option value="Separado (Pagar na loja)">Separado (Pagar na loja)</option>
+                        <option value="Pago na Loja - Concluído">Pago na Loja - Concluído</option>
+                        <option value="Cancelado">Cancelado</option>
+                      </select>
+                    </label>
+                  </div>
 
                   <div className="stats">
                     <div style={{ background: 'rgba(13, 10, 26, 0.8)', border: '1px solid rgba(34,211,238,0.2)', color: '#fff' }}>
@@ -2118,14 +2254,31 @@ function App() {
             {/* SEÇÃO: PRODUTOS CADASTRADOS */}
             {(adminSection === 'overview' || adminSection === 'products') && (
               <>
-                <div className="table-head" style={{ flexWrap: 'wrap', gap: 8, color: '#fff' }}>
+                <div className="table-head" style={{ flexWrap: 'wrap', gap: 10, color: '#fff', marginBottom: 10 }}>
                   <h3>Produtos cadastrados</h3>
-                  <span style={{ color: '#c4b8e6' }}>
-                    {products.length} produtos • {inventoryTotals.totalStockUnits} un. • Total em estoque: <b style={{ color: '#67e8f9' }}>{money(inventoryTotals.totalStockValue)}</b>
-                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', flex: '1 1 240px', justifyContent: 'flex-end' }}>
+                    <input
+                      type="text"
+                      placeholder="Buscar produto no estoque..."
+                      value={adminProductSearch}
+                      onChange={e => setAdminProductSearch(e.target.value)}
+                      style={{
+                        padding: '7px 12px',
+                        borderRadius: 9,
+                        border: '1px solid rgba(139, 92, 246, 0.35)',
+                        background: 'rgba(13, 10, 26, 0.85)',
+                        color: '#fff',
+                        fontSize: 12,
+                        minWidth: 190
+                      }}
+                    />
+                    <span style={{ color: '#c4b8e6', fontSize: 12 }}>
+                      {filteredAdminProducts.length}/{products.length} produtos • Total: <b style={{ color: '#67e8f9' }}>{money(inventoryTotals.totalStockValue)}</b>
+                    </span>
+                  </div>
                 </div>
                 <div className="admin-list">
-                  {products.map(p => (
+                  {filteredAdminProducts.map(p => (
                     <div
                       className="admin-row"
                       key={p.id}
