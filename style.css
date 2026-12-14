@@ -14,8 +14,23 @@
   --purple-mid: #79299a;
   --yellow: #ffdc35;
   --yellow-soft: #fff9d9;
+  --success-bg: #eefdf4;
+  --success-border: #bbf7d0;
+  --success-ink: #166534;
+  --danger-bg: #fef2f2;
+  --danger-border: #fecaca;
+  --danger-ink: #b91c1c;
   --radius: 12px;
   --header-h: 76px;
+
+  /* Hierarquia de camadas para evitar conflito entre sacola, modais e widget */
+  --z-header: 30;
+  --z-dropdown: 40;
+  --z-drawer: 50;
+  --z-modal: 60;
+  --z-modal-top: 75;
+  --z-widget: 85;
+  --z-toast: 100;
 
   font-family: var(--font-sans);
   color: var(--ink);
@@ -60,6 +75,11 @@ button {
   cursor: pointer;
   border: 0;
   touch-action: manipulation;
+  transition: transform 0.14s ease, background-color 0.18s ease, opacity 0.18s ease;
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 /* ============================================================================
@@ -77,7 +97,7 @@ button {
   background: var(--surface);
   position: sticky;
   top: 0;
-  z-index: 30;
+  z-index: var(--z-header);
 }
 
 .brand {
@@ -465,6 +485,10 @@ button {
   font-size: 12px;
 }
 
+.add-btn:hover:not(:disabled) {
+  background: #faf3fc;
+}
+
 .add-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -477,7 +501,7 @@ button {
 }
 
 /* ============================================================================
-   RODAPÉ E PAINÉIS DE CONTA / PEDIDOS / LOGIN
+   RODAPÉ, PAINÉIS DE CONTA / PEDIDOS / LOGIN E HISTÓRICO DE STATUS
    ============================================================================ */
 footer {
   background: #28112f;
@@ -586,6 +610,10 @@ footer button {
   font-size: 13px;
 }
 
+.primary:hover:not(:disabled) {
+  background: var(--purple-dark);
+}
+
 .primary:disabled {
   opacity: 0.5;
   cursor: not-allowed;
@@ -609,8 +637,32 @@ footer button {
   margin-bottom: 10px;
 }
 
+.update-banner {
+  background: var(--success-bg);
+  border: 1px solid var(--success-border);
+  color: var(--success-ink);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.order-history {
+  width: 100%;
+  background: #faf8fc;
+  border: 1px solid #ece4f2;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: #444;
+}
+
 /* ============================================================================
-   PAINEL ADMINISTRATIVO, DASHBOARD E NOTA FISCAL PAULISTA
+   PAINEL ADMINISTRATIVO, DASHBOARD E LISTAS
    ============================================================================ */
 .admin {
   display: flex;
@@ -803,14 +855,14 @@ button.danger {
 }
 
 /* ============================================================================
-   MODAIS, GAVETA DA SACOLA E TOAST
+   MODAIS, GAVETA DA SACOLA, MENSAGENS DE PAGAMENTO E TOAST
    ============================================================================ */
 .modal-bg,
 .drawer-bg {
   position: fixed;
   inset: 0;
   background: #1c0d22a8;
-  z-index: 50;
+  z-index: var(--z-modal);
   display: grid;
   place-items: center;
   padding: clamp(10px, 3vw, 20px);
@@ -874,6 +926,7 @@ button.danger {
 }
 
 .drawer-bg {
+  z-index: var(--z-drawer);
   display: block;
   padding: 0;
 }
@@ -904,12 +957,33 @@ button.danger {
   background: none;
 }
 
+.undo-bar {
+  background: #faf5ff;
+  border: 1px solid #d8b4fe;
+  border-radius: 10px;
+  padding: 8px 12px;
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
 .cart-item {
   display: flex;
   gap: 12px;
   padding: 14px 0;
   border-bottom: 1px solid #eee;
   min-width: 0;
+}
+
+.cart-item--stock-alert {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  border-radius: 10px;
+  padding: 12px;
+  margin-top: 8px;
 }
 
 .cart-item > div {
@@ -927,6 +1001,34 @@ button.danger {
 
 .cart-item strong {
   color: #6b1d80;
+}
+
+.payment-box {
+  margin: 14px 0;
+  padding: 12px;
+  background: #f8f8fb;
+  border-radius: 10px;
+  border: 1px solid #ececf2;
+}
+
+.payment-hint {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.payment-hint--pix {
+  background: #f5effb;
+  border: 1px solid #dec9f2;
+  color: var(--purple-dark);
+}
+
+.payment-hint--card {
+  background: var(--success-bg);
+  border: 1px solid var(--success-border);
+  color: var(--success-ink);
 }
 
 .stepper {
@@ -974,7 +1076,7 @@ button.danger {
   color: #ffffff;
   padding: 12px 18px;
   border-radius: 10px;
-  z-index: 100;
+  z-index: var(--z-toast);
   box-shadow: 0 8px 25px #0003;
   font-size: 12px;
   font-weight: 600;
