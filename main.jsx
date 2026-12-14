@@ -43,7 +43,9 @@ import {
   MessageCircle,
   Send,
   Move,
-  RotateCcw
+  RotateCcw,
+  Bell,
+  Clock
 } from 'lucide-react';
 import './style.css';
 
@@ -89,7 +91,7 @@ const FAQ_BOT_ITEMS = [
     id: 'pedidos',
     question: 'Onde acompanho meus pedidos feitos no site?',
     answer:
-      'Acesse "Minha conta" no topo do site e clique em "Meus pedidos" para conferir o status e os detalhes do seu pagamento.'
+      'Acesse "Minha conta" no topo do site e clique em "Meus pedidos" para conferir o status, histórico e detalhes do seu pagamento.'
   }
 ];
 
@@ -313,6 +315,7 @@ const ProductVisual = ({ item, className = '', imgStyle = {} }) => {
 function App() {
   const [products, setProducts] = useState(() => read('mm_products', seed));
   const [cart, setCart] = useState(() => read('mm_cart', []));
+  const [removedCartItem, setRemovedCartItem] = useState(null);
   const [slides, setSlides] = useState(() => {
     const saved = read('mm_slides', DEFAULT_SLIDES);
     return Array.isArray(saved) && saved.length === 3 ? saved : DEFAULT_SLIDES;
@@ -363,6 +366,8 @@ function App() {
   const [editOffsetY, setEditOffsetY] = useState(0);
   const [rawUploadedImg, setRawUploadedImg] = useState('');
   const [orders, setOrders] = useState(() => read('mm_orders', []));
+  const [deletedOrders, setDeletedOrders] = useState(() => read('mm_deleted_orders', []));
+  const [seenOrderStates, setSeenOrderStates] = useState(() => read('mm_seen_order_states', {}));
 
   // Ref para importar planilha Excel
   const excelInputRef = useRef(null);
@@ -382,9 +387,18 @@ function App() {
   useEffect(() => localStorage.setItem('mm_products', JSON.stringify(products)), [products]);
   useEffect(() => localStorage.setItem('mm_cart', JSON.stringify(cart)), [cart]);
   useEffect(() => localStorage.setItem('mm_orders', JSON.stringify(orders)), [orders]);
+  useEffect(() => localStorage.setItem('mm_deleted_orders', JSON.stringify(deletedOrders)), [deletedOrders]);
+  useEffect(() => localStorage.setItem('mm_seen_order_states', JSON.stringify(seenOrderStates)), [seenOrderStates]);
   useEffect(() => localStorage.setItem('mm_admin', JSON.stringify(admin)), [admin]);
   useEffect(() => localStorage.setItem('mm_customer', JSON.stringify(customer)), [customer]);
   useEffect(() => localStorage.setItem('mm_slides', JSON.stringify(slides)), [slides]);
+
+  // Limpa sugestão de desfazer remoção do carrinho após 6 segundos
+  useEffect(() => {
+    if (!removedCartItem) return;
+    const t = setTimeout(() => setRemovedCartItem(null), 6000);
+    return () => clearTimeout(t);
+  }, [removedCartItem]);
 
   // Rotação automática do carrossel de 3 slides na loja
   useEffect(() => {
@@ -488,6 +502,51 @@ function App() {
     });
   }, [orders, periodMode, filterDay, filterMonth, filterYear, orderStatusFilter]);
 
+  // Pedidos ativos e excluídos do cliente atual para avisar mudanças de status
+  const customerActiveOrders = useMemo(() => {
+    if (!customer?.email) return [];
+    return orders.filter(o => o.customer?.email === customer.email);
+  }, [orders, customer]);
+
+  const customerDeletedOrders = useMemo(() => {
+    if (!customer?.email) return [];
+    return deletedOrders.filter(o => o.customer?.email === customer.email);
+  }, [deletedOrders, customer]);
+
+  const unreadOrderUpdates = useMemo(() => {
+    if (!customer?.email) return [];
+    const changed = customerActiveOrders.filter(o => {
+      const prevStatus = seenOrderStates[o.id];
+      return prevStatus && prevStatus !== o.status;
+    });
+    const newlyDeleted = customerDeletedOrders.filter(o => !seenOrderStates[`deleted_${o.id}`]);
+    return [...changed.map(o => ({ type: 'status', order: o })), ...newlyDeleted.map(o => ({ type: 'deleted', order: o }))];
+  }, [customer, customerActiveOrders, customerDeletedOrders, seenOrderStates]);
+
+  // Marca atualizações como vistas ao abrir a tela de Meus pedidos
+  useEffect(() => {
+    if (view !== 'orders' || !customer?.email) return;
+    setSeenOrderStates(prev => {
+      const next = { ...prev };
+      customerActiveOrders.forEach(o => {
+        next[o.id] = o.status;
+      });
+      customerDeletedOrders.forEach(o => {
+        next[`deleted_${o.id}`] = 'Excluído';
+      });
+      return next;
+    });
+  }, [view, customer, customerActiveOrders, customerDeletedOrders]);
+
+  // Verifica se há algum item na sacola com quantidade maior que o estoque atual
+  const cartHasStockIssue = useMemo(() => {
+    return cart.some(item => {
+      const prod = products.find(p => p.id === item.id);
+      const maxStock = prod ? Number(prod.stock || 0) : 0;
+      return maxStock <= 0 || item.qty > maxStock;
+    });
+  }, [cart, products]);
+
   // Cálculo do valor total de produtos cadastrados e em estoque
   const inventoryTotals = useMemo(() => {
     const totalStockUnits = products.reduce((sum, p) => sum + Number(p.stock || 0), 0);
@@ -520,7 +579,7 @@ function App() {
 
   const total = cart.reduce((s, x) => s + x.price * x.qty, 0);
   const totalCartItems = cart.reduce((s, x) => s + x.qty, 0);
-  const say = t => { setNotice(t); setTimeout(() => setNotice(''), 4000); };
+  const say = t => { setNotice(t); setTimeout(() => setNotice(''), 4500); };
 
   function handleLogoutAdmin() {
     setAdmin(false);
@@ -530,6 +589,44 @@ function App() {
     setMobileMenuOpen(false);
     setView('store');
     say('Você saiu do painel administrativo.');
+  }
+
+  function handleRemoveCartItem(index) {
+    const itemToRemove = cart[index];
+    if (!itemToRemove) return;
+    setCart(c => c.filter((_, n) => n !== index));
+    setRemovedCartItem({ item: itemToRemove, index });
+    say(`"${itemToRemove.name}" removido da sacola.`);
+  }
+
+  function handleUndoRemoveCartItem() {
+    if (!removedCartItem) return;
+    const { item, index } = removedCartItem;
+    setCart(c => {
+      const next = [...c];
+      next.splice(Math.min(index, next.length), 0, item);
+      return next;
+    });
+    setRemovedCartItem(null);
+    say(`"${item.name}" restaurado na sacola.`);
+  }
+
+  function handleCopyOrderSummary(order) {
+    const itemsText = (order.items || [])
+      .map(i => `• ${i.qty}x ${i.name} (${i.color} / ${i.size}) - ${money(i.price * i.qty)}`)
+      .join('\n');
+    const payLabel = order.paymentMethod === 'pix' ? 'Pix' : 'Cartão na loja';
+    const text = [
+      `MODA & MAGAZINE - Pedido #${order.id}`,
+      `Data: ${order.date}`,
+      `Status: ${order.status}`,
+      `Pagamento: ${payLabel}`,
+      `Itens:\n${itemsText}`,
+      `Total: ${money(order.total)}`
+    ].join('\n');
+
+    navigator.clipboard.writeText(text);
+    say('Resumo do pedido copiado!');
   }
 
   function handleSelectFaq(item) {
@@ -813,6 +910,7 @@ function App() {
         ? c.map(x => x === found ? { ...x, qty: Math.min(x.qty + qtyToAdd, p.stock) } : x)
         : [...c, { ...p, ...variant, qty: qtyToAdd }];
     });
+    setRemovedCartItem(null);
     setDrawer(true);
     setSelected(null);
   }
@@ -871,7 +969,7 @@ function App() {
 
   // Finalização 100% no site (Pix ou Cartão na loja), sem abrir WhatsApp
   function checkout() {
-    if (!cart.length) return;
+    if (!cart.length || cartHasStockIssue) return;
     if (!customer) {
       setView('customer');
       setDrawer(false);
@@ -882,6 +980,7 @@ function App() {
     const now = new Date();
     const orderId = 'MM' + Date.now().toString().slice(-6);
     const isPix = paymentMethod === 'pix';
+    const initialStatus = isPix ? 'Aguardando Pix' : 'Separado (Pagar na loja)';
 
     const pixCode = isPix
       ? generatePixPayload({
@@ -903,7 +1002,16 @@ function App() {
       paymentMethod,
       pixCode,
       note: '',
-      status: isPix ? 'Aguardando Pix' : 'Separado (Pagar na loja)'
+      status: initialStatus,
+      history: [
+        {
+          at: now.toLocaleString('pt-BR'),
+          status: initialStatus,
+          detail: isPix
+            ? 'Pedido criado no site. Aguardando pagamento Pix.'
+            : 'Pedido registrado e separado para pagamento no cartão na loja.'
+        }
+      ]
     };
 
     setProducts(prev =>
@@ -916,7 +1024,9 @@ function App() {
     );
 
     setOrders(o => [order, ...o]);
+    setSeenOrderStates(prev => ({ ...prev, [orderId]: initialStatus }));
     setCart([]);
+    setRemovedCartItem(null);
     setDrawer(false);
     setCopiedPix(false);
     setActiveOrderModal(order);
@@ -931,8 +1041,26 @@ function App() {
   }
 
   function updateOrderStatus(orderId, newStatus) {
-    setOrders(prev => prev.map(o => (o.id === orderId ? { ...o, status: newStatus } : o)));
-    say('Status atualizado.');
+    const nowStr = new Date().toLocaleString('pt-BR');
+    setOrders(prev =>
+      prev.map(o => {
+        if (o.id !== orderId) return o;
+        const prevHistory = Array.isArray(o.history) ? o.history : [];
+        return {
+          ...o,
+          status: newStatus,
+          history: [
+            ...prevHistory,
+            {
+              at: nowStr,
+              status: newStatus,
+              detail: `Status atualizado para "${newStatus}" pela administração.`
+            }
+          ]
+        };
+      })
+    );
+    say(`Pedido #${orderId} atualizado para: ${newStatus}`);
   }
 
   function handleSavePaymentEdit(e) {
@@ -959,21 +1087,33 @@ function App() {
           })
         : '';
 
+    const nowStr = new Date().toLocaleString('pt-BR');
     setOrders(prev =>
-      prev.map(o =>
-        o.id === editingPayment.id
-          ? {
-              ...o,
-              paymentMethod: newMethod,
-              total: newTotal,
-              status: newStatus,
-              isoDate: newIsoDate,
-              date: formattedDate,
-              note: newNote,
-              pixCode: updatedPixCode
-            }
-          : o
-      )
+      prev.map(o => {
+        if (o.id !== editingPayment.id) return o;
+        const prevHistory = Array.isArray(o.history) ? o.history : [];
+        const statusChanged = o.status !== newStatus;
+        return {
+          ...o,
+          paymentMethod: newMethod,
+          total: newTotal,
+          status: newStatus,
+          isoDate: newIsoDate,
+          date: formattedDate,
+          note: newNote,
+          pixCode: updatedPixCode,
+          history: statusChanged
+            ? [
+                ...prevHistory,
+                {
+                  at: nowStr,
+                  status: newStatus,
+                  detail: newNote || `Pagamento/status editado para "${newStatus}".`
+                }
+              ]
+            : prevHistory
+        };
+      })
     );
 
     setEditingPayment(null);
@@ -996,6 +1136,13 @@ function App() {
       );
     }
 
+    const removedRecord = {
+      ...order,
+      deletedAt: new Date().toLocaleString('pt-BR'),
+      status: 'Removido pelo admin'
+    };
+
+    setDeletedOrders(prev => [removedRecord, ...prev]);
     setOrders(prev => prev.filter(o => o.id !== order.id));
     say(`Pagamento #${order.id} excluído.`);
   }
@@ -1144,7 +1291,26 @@ function App() {
         </div>
 
         <nav style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button onClick={() => setView('customer')}><User size={18} /> Minha conta</button>
+          <button onClick={() => setView('customer')} style={{ position: 'relative' }}>
+            <User size={18} /> Minha conta
+            {unreadOrderUpdates.length > 0 && (
+              <span
+                style={{
+                  position: 'absolute',
+                  top: -4,
+                  right: -4,
+                  background: '#16a34a',
+                  color: '#fff',
+                  borderRadius: 999,
+                  fontSize: 10,
+                  fontWeight: 800,
+                  padding: '1px 5px'
+                }}
+              >
+                {unreadOrderUpdates.length}
+              </span>
+            )}
+          </button>
           <button onClick={() => setDrawer(true)}>
             <ShoppingBag size={18} /> Sacola <b className="count">{totalCartItems}</b>
           </button>
@@ -1162,7 +1328,9 @@ function App() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <button className="add-btn" onClick={() => { setView('store'); setMobileMenuOpen(false); }}>Loja</button>
               <button className="add-btn" onClick={() => { setView('customer'); setMobileMenuOpen(false); }}>Minha conta</button>
-              <button className="add-btn" onClick={() => { setView('orders'); setMobileMenuOpen(false); }}>Meus pedidos</button>
+              <button className="add-btn" onClick={() => { setView('orders'); setMobileMenuOpen(false); }}>
+                Meus pedidos {unreadOrderUpdates.length > 0 ? `(${unreadOrderUpdates.length} novo)` : ''}
+              </button>
 
               {admin ? (
                 <>
@@ -1502,7 +1670,29 @@ function App() {
             <>
               <p>Olá, <b>{customer.name}</b>!</p>
               <p>{customer.email} {customer.phone && `• ${customer.phone}`}</p>
-              <button className="primary" onClick={() => setView('orders')}>Meus pedidos</button>
+              {unreadOrderUpdates.length > 0 && (
+                <div
+                  style={{
+                    background: '#eefdf4',
+                    border: '1px solid #86efac',
+                    color: '#166534',
+                    borderRadius: 10,
+                    padding: '10px 12px',
+                    marginBottom: 12,
+                    fontSize: 13,
+                    fontWeight: 600,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8
+                  }}
+                >
+                  <Bell size={16} />
+                  <span>Você tem {unreadOrderUpdates.length} atualização(ões) nos seus pedidos!</span>
+                </div>
+              )}
+              <button className="primary" onClick={() => setView('orders')}>
+                Meus pedidos {unreadOrderUpdates.length > 0 ? `(${unreadOrderUpdates.length} novidade)` : ''}
+              </button>
               <button className="text-btn" onClick={() => { setCustomer(null); say('Você saiu da conta.'); }}>Sair</button>
             </>
           ) : (
@@ -1532,19 +1722,77 @@ function App() {
         <main className="panel" style={{ width: 'min(94%, 920px)', margin: '24px auto', padding: 'clamp(16px, 4vw, 28px)' }}>
           <button className="back" onClick={() => setView('store')}><ArrowLeft size={16} /> Voltar à loja</button>
           <h2>Meus pedidos</h2>
-          {orders.filter(o => customer && o.customer.email === customer.email).map(o => (
-            <div className="order" key={o.id} style={{ flexWrap: 'wrap', gap: 10 }}>
-              <b>#{o.id}</b>
-              <span>{o.date}</span>
-              <span>{o.paymentMethod === 'pix' ? 'Pix' : 'Cartão na loja'}</span>
-              <span>{money(o.total)}</span>
-              <span style={{ fontWeight: 600, color: o.status.includes('Separado') || o.status.includes('Pago') ? '#2e7d32' : '#6a1b9a' }}>{o.status}</span>
-              <button className="add-btn" style={{ padding: '4px 10px', fontSize: 12, width: 'auto', marginTop: 0 }} onClick={() => setActiveOrderModal(o)}>
-                Ver detalhes do pagamento
-              </button>
+
+          {customerActiveOrders.map(o => (
+            <div className="order" key={o.id} style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', flexWrap: 'wrap', gap: 10 }}>
+                <div>
+                  <b>#{o.id}</b> • <span>{o.date}</span> • <span>{o.paymentMethod === 'pix' ? 'Pix' : 'Cartão na loja'}</span> • <b>{money(o.total)}</b>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span
+                    style={{
+                      fontWeight: 700,
+                      fontSize: 12,
+                      padding: '4px 10px',
+                      borderRadius: 999,
+                      background: o.status === 'Cancelado' ? '#fee2e2' : o.status.includes('Separado') || o.status.includes('Pago') ? '#dcfce7' : '#f3e8ff',
+                      color: o.status === 'Cancelado' ? '#991b1b' : o.status.includes('Separado') || o.status.includes('Pago') ? '#166534' : '#6b21a8'
+                    }}
+                  >
+                    {o.status}
+                  </span>
+                  <button
+                    type="button"
+                    className="add-btn"
+                    style={{ padding: '5px 10px', fontSize: 12, width: 'auto', marginTop: 0 }}
+                    onClick={() => setActiveOrderModal(o)}
+                  >
+                    Detalhes / Pix
+                  </button>
+                </div>
+              </div>
+
+              <small style={{ color: '#555' }}>
+                {(o.items || []).map(i => `${i.qty}x ${i.name} (${i.color}/${i.size})`).join(', ')}
+              </small>
+
+              {Array.isArray(o.history) && o.history.length > 0 && (
+                <div style={{ width: '100%', background: '#faf8fc', border: '1px solid #ece4f2', borderRadius: 8, padding: '8px 10px' }}>
+                  <small style={{ fontWeight: 700, color: '#5b1674', display: 'flex', alignItems: 'center', gap: 4, marginBottom: 4 }}>
+                    <Clock size={12} /> HISTÓRICO DO PEDIDO:
+                  </small>
+                  {o.history.map((h, idx) => (
+                    <div key={idx} style={{ fontSize: 12, color: '#444', marginTop: 2 }}>
+                      <b>{h.at}</b> — <b>{h.status}</b>: {h.detail}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
-          {!orders.filter(o => customer && o.customer.email === customer.email).length && (
+
+          {customerDeletedOrders.length > 0 && (
+            <div style={{ marginTop: 18 }}>
+              <h3 style={{ fontSize: 14, color: '#991b1b', marginBottom: 8 }}>Pedidos removidos pela administração</h3>
+              {customerDeletedOrders.map(o => (
+                <div
+                  className="order"
+                  key={`del_${o.id}`}
+                  style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4, background: '#fef2f2', borderColor: '#fecaca' }}
+                >
+                  <div>
+                    <b>#{o.id}</b> • <b>{money(o.total)}</b> • <span style={{ color: '#991b1b', fontWeight: 700 }}>Removido pelo admin</span>
+                  </div>
+                  <small style={{ color: '#7f1d1d' }}>
+                    Removido em {o.deletedAt || o.date}. Se tiver dúvida sobre pagamento ou separação, fale conosco pelo WhatsApp.
+                  </small>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {!customerActiveOrders.length && !customerDeletedOrders.length && (
             <p className="muted">Seus pedidos aparecerão aqui.</p>
           )}
         </main>
@@ -2854,7 +3102,7 @@ function App() {
         </div>
       )}
 
-      {/* MODAL PÓS-COMPRA 100% NO SITE (PIX COPIA E COLA OU SEPARADO PARA PAGAR NA LOJA) */}
+      {/* MODAL PÓS-COMPRA / DETALHES DO PEDIDO 100% NO SITE */}
       {activeOrderModal && (
         <div className="modal-bg" onClick={() => setActiveOrderModal(null)} style={{ padding: 12 }}>
           <div className="modal" onClick={e => e.stopPropagation()} style={{ width: 'min(100%, 440px)', maxHeight: '92dvh', overflowY: 'auto' }}>
@@ -2865,13 +3113,17 @@ function App() {
               <h2 style={{ margin: 0 }}>Pedido #{activeOrderModal.id}</h2>
             </div>
 
+            <div style={{ fontSize: 13, color: '#444', marginBottom: 10 }}>
+              Status atual: <b>{activeOrderModal.status}</b> • Total: <b>{money(activeOrderModal.total)}</b>
+            </div>
+
             {activeOrderModal.paymentMethod === 'pix' ? (
               <>
-                <p style={{ fontSize: 14, color: '#444' }}>
+                <p style={{ fontSize: 13, color: '#444' }}>
                   Pix gerado no site para a chave <b>{STORE_CONFIG.pixKey}</b>. Copie o código <b>Pix Copia e Cola</b> abaixo para pagar no aplicativo do seu banco.
                 </p>
 
-                <div style={{ background: '#f5f6fa', padding: 12, borderRadius: 10, border: '1px solid #e0e0e0', margin: '12px 0' }}>
+                <div style={{ background: '#f5f6fa', padding: 12, borderRadius: 10, border: '1px solid #e0e0e0', margin: '10px 0' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                     <small style={{ fontWeight: 700, color: '#555' }}>PIX COPIA E COLA</small>
                     <b style={{ color: '#111' }}>{money(activeOrderModal.total)}</b>
@@ -2894,18 +3146,27 @@ function App() {
               </>
             ) : (
               <>
-                <div style={{ background: '#e8f5e9', padding: 14, borderRadius: 10, border: '1px solid #c8e6c9', margin: '12px 0' }}>
+                <div style={{ background: '#e8f5e9', padding: 14, borderRadius: 10, border: '1px solid #c8e6c9', margin: '10px 0' }}>
                   <b style={{ color: '#1b5e20', display: 'block', marginBottom: 4 }}>
                     ✓ Pedido registrado e SEPARADO no site!
                   </b>
-                  <p style={{ margin: 0, fontSize: 14, color: '#2e7d32' }}>
+                  <p style={{ margin: 0, fontSize: 13, color: '#2e7d32' }}>
                     Suas peças já foram separadas no estoque. Compareça à loja para realizar o pagamento no cartão ({money(activeOrderModal.total)}) e retirar seu pedido #{activeOrderModal.id}.
                   </p>
                 </div>
               </>
             )}
 
-            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+            <button
+              type="button"
+              className="add-btn"
+              onClick={() => handleCopyOrderSummary(activeOrderModal)}
+              style={{ width: '100%', marginTop: 6, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+            >
+              <Copy size={14} /> Copiar resumo do pedido
+            </button>
+
+            <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
               <button
                 type="button"
                 className="add-btn"
@@ -2927,7 +3188,7 @@ function App() {
         </div>
       )}
 
-      {/* GAVETA DA SACOLA */}
+      {/* GAVETA DA SACOLA COM MENSAGENS DE PAGAMENTO E DESFAZER REMOÇÃO */}
       {drawer && (
         <div className="drawer-bg" onClick={() => setDrawer(false)}>
           <aside className="drawer" onClick={e => e.stopPropagation()} style={{ width: 'min(100vw, 420px)', maxWidth: '100%' }}>
@@ -2935,24 +3196,70 @@ function App() {
               <h2>Sua sacola</h2>
               <button onClick={() => setDrawer(false)}><X /></button>
             </div>
-            {cart.map((x, i) => (
-              <div className="cart-item" key={i}>
-                <span style={{ width: 46, height: 46, borderRadius: 8, overflow: 'hidden', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <ProductVisual item={x} />
-                </span>
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <b>{x.name}</b>
-                  <small>{x.color} • {x.size}</small>
-                  <strong>{money(x.price)} <small style={{ fontWeight: 500, color: '#666' }}>(Subtotal: {money(x.price * x.qty)})</small></strong>
-                  <div className="stepper">
-                    <button onClick={() => qty(i, -1)}><Minus size={13} /></button>
-                    {x.qty}
-                    <button onClick={() => qty(i, 1)}><Plus size={13} /></button>
-                    <button className="remove" onClick={() => setCart(c => c.filter((_, n) => n !== i))}><Trash2 size={14} /></button>
+
+            {removedCartItem && (
+              <div
+                style={{
+                  background: '#faf5ff',
+                  border: '1px solid #d8b4fe',
+                  borderRadius: 10,
+                  padding: '8px 12px',
+                  marginBottom: 10,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  fontSize: 12
+                }}
+              >
+                <span>Removido: <b>{removedCartItem.item.name}</b></span>
+                <button
+                  type="button"
+                  onClick={handleUndoRemoveCartItem}
+                  style={{
+                    background: '#65157d',
+                    color: '#fff',
+                    borderRadius: 6,
+                    padding: '4px 9px',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Desfazer
+                </button>
+              </div>
+            )}
+
+            {cart.map((x, i) => {
+              const latestProd = products.find(p => p.id === x.id);
+              const maxStock = latestProd ? Number(latestProd.stock || 0) : 0;
+              const overStock = maxStock <= 0 || x.qty > maxStock;
+
+              return (
+                <div className="cart-item" key={i} style={overStock ? { borderColor: '#fca5a5', background: '#fef2f2' } : undefined}>
+                  <span style={{ width: 46, height: 46, borderRadius: 8, overflow: 'hidden', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <ProductVisual item={x} />
+                  </span>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <b>{x.name}</b>
+                    <small>{x.color} • {x.size}</small>
+                    <strong>{money(x.price)} <small style={{ fontWeight: 500, color: '#666' }}>(Subtotal: {money(x.price * x.qty)})</small></strong>
+                    {overStock && (
+                      <small style={{ display: 'block', color: '#b91c1c', fontWeight: 700, marginTop: 2 }}>
+                        Estoque disponível: {maxStock} un. Ajuste a quantidade.
+                      </small>
+                    )}
+                    <div className="stepper">
+                      <button onClick={() => qty(i, -1)}><Minus size={13} /></button>
+                      {x.qty}
+                      <button onClick={() => qty(i, 1)}><Plus size={13} /></button>
+                      <button className="remove" onClick={() => handleRemoveCartItem(i)}><Trash2 size={14} /></button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
             {!cart.length && <p className="empty">Sua sacola está vazia.</p>}
 
             {cart.length > 0 && (
@@ -3013,6 +3320,23 @@ function App() {
                     <small style={{ color: '#666' }}>Registra e separa o pedido no site para retirada</small>
                   </div>
                 </label>
+
+                <div
+                  style={{
+                    marginTop: 10,
+                    padding: '9px 10px',
+                    borderRadius: 8,
+                    background: paymentMethod === 'pix' ? '#f5effb' : '#eefdf4',
+                    border: paymentMethod === 'pix' ? '1px solid #dec9f2' : '1px solid #bbf7d0',
+                    fontSize: 12,
+                    color: paymentMethod === 'pix' ? '#4c125d' : '#166534',
+                    lineHeight: 1.4
+                  }}
+                >
+                  {paymentMethod === 'pix'
+                    ? 'Ao finalizar, exibimos o código Pix Copia e Cola e seu pedido fica como "Aguardando Pix". Acompanhe a confirmação em Meus pedidos.'
+                    : 'Ao finalizar, seu pedido entra como "Separado (Pagar na loja)". Você paga no cartão no balcão ao retirar.'}
+                </div>
               </div>
             )}
 
@@ -3020,8 +3344,12 @@ function App() {
               <span>Total ({totalCartItems} {totalCartItems === 1 ? 'item' : 'itens'})</span>
               <b>{money(total)}</b>
             </div>
-            <button className="primary full" disabled={!cart.length} onClick={checkout}>
-              {paymentMethod === 'pix' ? 'Finalizar no site (Gerar Pix)' : 'Finalizar no site (Separar pedido)'}
+            <button className="primary full" disabled={!cart.length || cartHasStockIssue} onClick={checkout}>
+              {cartHasStockIssue
+                ? 'Ajuste o estoque dos itens para finalizar'
+                : paymentMethod === 'pix'
+                  ? 'Finalizar no site (Gerar Pix)'
+                  : 'Finalizar no site (Separar pedido)'}
             </button>
           </aside>
         </div>
