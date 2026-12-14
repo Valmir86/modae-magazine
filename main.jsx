@@ -50,7 +50,7 @@ import {
 import './style.css';
 
 // ============================================================================
-// CONFIGURAÇÕES DA LOJA E ADMIN
+// CONFIGURAÇÕES DA LOJA E ADMIN (2 NÚMEROS AUTORIZADOS NO ADMIN)
 // ============================================================================
 const STORE_CONFIG = {
   whatsapp: '5511941824692',
@@ -58,7 +58,12 @@ const STORE_CONFIG = {
   pixKey: '+5511941824692',
   merchantName: 'MODA E MAGAZINE',
   merchantCity: 'SAO PAULO',
-  allowedAdminPhones: ['5511941824692', '11941824692']
+  allowedAdminPhones: [
+    '5511941824692',
+    '11941824692',
+    '5511968571998',
+    '11968571998'
+  ]
 };
 
 const PHOTO_SIZE_PRESETS = {
@@ -146,6 +151,14 @@ function normalizePhone(raw) {
   const digits = String(raw || '').replace(/\D/g, '');
   if (!digits) return '';
   return digits.startsWith('55') && digits.length >= 12 ? digits : `55${digits}`;
+}
+
+function formatPhoneBR(raw) {
+  const d = normalizePhone(raw);
+  if (d.length === 13) {
+    return `+${d.slice(0, 2)} (${d.slice(2, 4)}) ${d.slice(4, 9)}-${d.slice(9)}`;
+  }
+  return raw;
 }
 
 function getLocalISODate(d = new Date()) {
@@ -348,7 +361,7 @@ function App() {
   const [customWaQuestion, setCustomWaQuestion] = useState('');
   const [botReplyText, setBotReplyText] = useState(FAQ_BOT_ITEMS[0].answer);
 
-  // Login Admin: envia código para o WhatsApp sem exibir o número cadastrado na tela
+  // Login Admin: envia código para um dos 2 WhatsApps autorizados
   const [adminPhone, setAdminPhone] = useState('');
   const [otpStep, setOtpStep] = useState('phone');
   const [otpInput, setOtpInput] = useState('');
@@ -855,7 +868,7 @@ function App() {
               : (existing?.fitMode || 'cover');
 
           const productObj = {
-            id: existing ? existing.id : (!Number.isNaN(parsedId) && parsedId > 0 ? parsedId : Date.now() + i),
+            id: existing ? existing.id : Date.now() + i,
             name,
             category: String(cols[idxCategory] || existing?.category || 'Moda masculina').trim(),
             price: parseNumberBR(cols[idxPrice], existing?.price ?? 0),
@@ -865,16 +878,16 @@ function App() {
             fitMode: validFitMode,
             colors: colorsStr
               ? colorsStr.split(/[,|/]/).map(s => s.trim()).filter(Boolean)
-              : (existing?.colors || ['Único']),
+              : (existing?.colors || ['Padrão']),
             sizes: sizesStr
               ? sizesStr.split(/[,|/]/).map(s => s.trim()).filter(Boolean)
               : (existing?.sizes || ['Único']),
-            emoji: String(cols[idxEmoji] || existing?.emoji || '🛍️').trim() || '🛍️',
+            emoji: String(cols[idxEmoji] || existing?.emoji || '🛍️').trim(),
             image: existing?.image || '',
             offer: cols[idxOffer] !== undefined && String(cols[idxOffer]).trim() !== ''
               ? parseBooleanBR(cols[idxOffer])
               : Boolean(existing?.offer),
-            description: String(cols[idxDesc] ?? existing?.description ?? '').trim()
+            description: String(cols[idxDesc] || existing?.description || '').trim()
           };
 
           if (existingIndex >= 0) {
@@ -887,9 +900,9 @@ function App() {
         }
 
         setProducts(nextList);
-        say(`Excel importado: ${addedCount} novo(s) e ${updatedCount} atualizado(s).`);
+        say(`Planilha importada: ${addedCount} novos e ${updatedCount} atualizados!`);
       } catch {
-        say('Erro ao ler a planilha. Salve como CSV (separado por ponto e vírgula ou vírgula) no Excel.');
+        say('Não foi possível ler a planilha. Salve como CSV (separado por vírgula ou ponto e vírgula).');
       } finally {
         e.target.value = '';
       }
@@ -897,263 +910,81 @@ function App() {
     reader.readAsText(file, 'UTF-8');
   }
 
-  function openZoomModal(item) {
-    setZoomItem(item);
-    setZoomLevel(1.5);
-  }
+  function add(item, color, size, qty = 1) {
+    const cleanQty = Math.max(1, Number(qty) || 1);
+    const liveProd = products.find(p => p.id === item.id) || item;
+    const maxStock = Number(liveProd.stock || 0);
 
-  function add(p, variant = { color: p.colors?.[0] || 'Único', size: p.sizes?.[0] || 'Único' }, addQty = 1) {
-    const qtyToAdd = Math.max(1, Math.min(Number(addQty || 1), p.stock));
+    if (maxStock <= 0) {
+      say('Produto sem estoque no momento.');
+      return;
+    }
+
     setCart(c => {
-      let found = c.find(x => x.id === p.id && x.color === variant.color && x.size === variant.size);
-      return found
-        ? c.map(x => x === found ? { ...x, qty: Math.min(x.qty + qtyToAdd, p.stock) } : x)
-        : [...c, { ...p, ...variant, qty: qtyToAdd }];
+      const i = c.findIndex(x => x.id === item.id && x.color === color && x.size === size);
+      if (i > -1) {
+        const nextQty = Math.min(c[i].qty + cleanQty, maxStock);
+        if (c[i].qty >= maxStock) {
+          say(`Limite de estoque atingido (${maxStock} un.).`);
+          return c;
+        }
+        return c.map((x, n) => (n === i ? { ...x, qty: nextQty } : x));
+      }
+      return [...c, { ...item, color, size, qty: Math.min(cleanQty, maxStock) }];
     });
-    setRemovedCartItem(null);
-    setDrawer(true);
     setSelected(null);
+    setDrawer(true);
+    say(`${cleanQty}x ${item.name} adicionado à sacola.`);
   }
 
-  function qty(i, d) {
-    setCart(c => c.map((x, n) => n === i ? { ...x, qty: Math.max(1, Math.min(x.qty + d, products.find(p => p.id === x.id)?.stock || 99)) } : x));
-  }
-
-  // Gera o código e abre o WhatsApp do número autorizado sem exibir o número na tela
-  function handleSendCodeToWhatsApp(e) {
-    if (e) e.preventDefault();
+  function handleSendAdminOtp(e) {
+    e.preventDefault();
     const typedNormalized = normalizePhone(adminPhone);
     const allowedNormalized = STORE_CONFIG.allowedAdminPhones.map(normalizePhone);
-    const targetPhone = typedNormalized || allowedNormalized[0];
 
-    if (!targetPhone || !allowedNormalized.includes(targetPhone)) {
+    if (!typedNormalized || !allowedNormalized.includes(typedNormalized)) {
       say('Número não autorizado para acesso administrativo.');
       return;
     }
 
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const code = String(Math.floor(100000 + Math.random() * 900000));
     const expiresAt = Date.now() + 5 * 60 * 1000;
-    const message = `MODA & MAGAZINE - Seu código de acesso administrativo é: ${code} (válido por 5 minutos).`;
-    const waUrl = `https://wa.me/${targetPhone}?text=${encodeURIComponent(message)}`;
-
     setGeneratedOtp({ code, expiresAt });
     setOtpStep('code');
-    setOtpInput('');
-    window.open(waUrl, '_blank', 'noopener,noreferrer');
-    say('Código enviado para o WhatsApp! Digite o código recebido no celular.');
+
+    const msg = encodeURIComponent(
+      `🔐 *Moda & Magazine - Código de Acesso Admin*\n\nSeu código de verificação é: *${code}*\nVálido por 5 minutos.`
+    );
+    window.open(`https://wa.me/${typedNormalized}?text=${msg}`, '_blank', 'noopener,noreferrer');
+    say('Código enviado para o WhatsApp autorizado! Confira e digite abaixo.');
   }
 
-  function handleVerifyAdminCode(e) {
+  function handleVerifyAdminOtp(e) {
     e.preventDefault();
-    if (!generatedOtp.code) return;
-
-    if (Date.now() > generatedOtp.expiresAt) {
-      say('Código expirado. Clique em enviar código novamente.');
+    if (!generatedOtp.code || Date.now() > generatedOtp.expiresAt) {
+      say('Código expirado. Solicite um novo código.');
       setOtpStep('phone');
+      setOtpInput('');
       return;
     }
-
     if (otpInput.trim() === generatedOtp.code) {
       setAdmin(true);
-      setAdminSection('overview');
-      setView('admin');
       setOtpStep('phone');
       setOtpInput('');
       setAdminPhone('');
-      setGeneratedOtp({ code: '', expiresAt: 0 });
+      setView('admin');
       say('Acesso administrativo liberado!');
     } else {
-      say('Código incorreto. Confira a mensagem recebida no WhatsApp.');
+      say('Código incorreto. Verifique a mensagem no WhatsApp.');
     }
-  }
-
-  // Finalização 100% no site (Pix ou Cartão na loja), sem abrir WhatsApp
-  function checkout() {
-    if (!cart.length || cartHasStockIssue) return;
-    if (!customer) {
-      setView('customer');
-      setDrawer(false);
-      say('Preencha seus dados para finalizar o pedido no site.');
-      return;
-    }
-
-    const now = new Date();
-    const orderId = 'MM' + Date.now().toString().slice(-6);
-    const isPix = paymentMethod === 'pix';
-    const initialStatus = isPix ? 'Aguardando Pix' : 'Separado (Pagar na loja)';
-
-    const pixCode = isPix
-      ? generatePixPayload({
-          key: STORE_CONFIG.pixKey,
-          name: STORE_CONFIG.merchantName,
-          city: STORE_CONFIG.merchantCity,
-          amount: total,
-          txid: orderId
-        })
-      : '';
-
-    const order = {
-      id: orderId,
-      isoDate: getLocalISODate(now),
-      date: now.toLocaleString('pt-BR'),
-      customer,
-      items: cart,
-      total,
-      paymentMethod,
-      pixCode,
-      note: '',
-      status: initialStatus,
-      history: [
-        {
-          at: now.toLocaleString('pt-BR'),
-          status: initialStatus,
-          detail: isPix
-            ? 'Pedido criado no site. Aguardando pagamento Pix.'
-            : 'Pedido registrado e separado para pagamento no cartão na loja.'
-        }
-      ]
-    };
-
-    setProducts(prev =>
-      prev.map(prod => {
-        const boughtQty = cart
-          .filter(c => c.id === prod.id)
-          .reduce((sum, c) => sum + c.qty, 0);
-        return boughtQty > 0 ? { ...prod, stock: Math.max(0, prod.stock - boughtQty) } : prod;
-      })
-    );
-
-    setOrders(o => [order, ...o]);
-    setSeenOrderStates(prev => ({ ...prev, [orderId]: initialStatus }));
-    setCart([]);
-    setRemovedCartItem(null);
-    setDrawer(false);
-    setCopiedPix(false);
-    setActiveOrderModal(order);
-    say(isPix ? 'Pedido registrado! Pix gerado no site.' : 'Pedido separado no site para pagamento na loja.');
-  }
-
-  function copyPixCode(code) {
-    navigator.clipboard.writeText(code);
-    setCopiedPix(true);
-    say('Código Pix copiado!');
-    setTimeout(() => setCopiedPix(false), 3000);
-  }
-
-  function updateOrderStatus(orderId, newStatus) {
-    const nowStr = new Date().toLocaleString('pt-BR');
-    setOrders(prev =>
-      prev.map(o => {
-        if (o.id !== orderId) return o;
-        const prevHistory = Array.isArray(o.history) ? o.history : [];
-        return {
-          ...o,
-          status: newStatus,
-          history: [
-            ...prevHistory,
-            {
-              at: nowStr,
-              status: newStatus,
-              detail: `Status atualizado para "${newStatus}" pela administração.`
-            }
-          ]
-        };
-      })
-    );
-    say(`Pedido #${orderId} atualizado para: ${newStatus}`);
-  }
-
-  function handleSavePaymentEdit(e) {
-    e.preventDefault();
-    if (!editingPayment) return;
-    const f = new FormData(e.currentTarget);
-    const newMethod = f.get('paymentMethod');
-    const newTotal = Number(f.get('total'));
-    const newStatus = f.get('status');
-    const newIsoDate = f.get('isoDate');
-    const newNote = String(f.get('note') || '').trim();
-
-    const [yyyy, mm, dd] = newIsoDate.split('-');
-    const formattedDate = yyyy && mm && dd ? `${dd}/${mm}/${yyyy}` : editingPayment.date;
-
-    const updatedPixCode =
-      newMethod === 'pix'
-        ? generatePixPayload({
-            key: STORE_CONFIG.pixKey,
-            name: STORE_CONFIG.merchantName,
-            city: STORE_CONFIG.merchantCity,
-            amount: newTotal,
-            txid: editingPayment.id
-          })
-        : '';
-
-    const nowStr = new Date().toLocaleString('pt-BR');
-    setOrders(prev =>
-      prev.map(o => {
-        if (o.id !== editingPayment.id) return o;
-        const prevHistory = Array.isArray(o.history) ? o.history : [];
-        const statusChanged = o.status !== newStatus;
-        return {
-          ...o,
-          paymentMethod: newMethod,
-          total: newTotal,
-          status: newStatus,
-          isoDate: newIsoDate,
-          date: formattedDate,
-          note: newNote,
-          pixCode: updatedPixCode,
-          history: statusChanged
-            ? [
-                ...prevHistory,
-                {
-                  at: nowStr,
-                  status: newStatus,
-                  detail: newNote || `Pagamento/status editado para "${newStatus}".`
-                }
-              ]
-            : prevHistory
-        };
-      })
-    );
-
-    setEditingPayment(null);
-    say('Pagamento atualizado com sucesso.');
-  }
-
-  function handleDeletePayment(order) {
-    if (!window.confirm(`Deseja excluir o pagamento/pedido #${order.id} de ${order.customer.name}? Os itens voltarão ao estoque.`)) {
-      return;
-    }
-
-    if (Array.isArray(order.items) && order.items.length) {
-      setProducts(prev =>
-        prev.map(prod => {
-          const returnedQty = order.items
-            .filter(item => item.id === prod.id)
-            .reduce((sum, item) => sum + Number(item.qty || 0), 0);
-          return returnedQty > 0 ? { ...prod, stock: prod.stock + returnedQty } : prod;
-        })
-      );
-    }
-
-    const removedRecord = {
-      ...order,
-      deletedAt: new Date().toLocaleString('pt-BR'),
-      status: 'Removido pelo admin'
-    };
-
-    setDeletedOrders(prev => [removedRecord, ...prev]);
-    setOrders(prev => prev.filter(o => o.id !== order.id));
-    say(`Pagamento #${order.id} excluído.`);
   }
 
   function handleImageUpload(e) {
     const file = e.target.files?.[0];
     if (!file) return;
-
     const reader = new FileReader();
     reader.onload = event => {
-      setRawUploadedImg(event.target.result);
+      setRawUploadedImg(String(event.target?.result || ''));
       setEditZoom(1);
       setEditOffsetX(0);
       setEditOffsetY(0);
@@ -1161,90 +992,223 @@ function App() {
     reader.readAsDataURL(file);
   }
 
-  function saveProduct(e) {
+  function handleSaveProduct(e) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    const p = {
-      id: editing?.id || Date.now(),
-      name: f.get('name'),
-      category: f.get('category'),
-      price: Number(f.get('price')),
+    const d = {
+      id: editing.id || Date.now(),
+      name: String(f.get('name') || '').trim(),
+      category: String(f.get('category') || 'Moda masculina'),
+      price: Number(f.get('price') || 0),
       old: Number(f.get('old') || 0),
-      stock: Number(f.get('stock')),
-      description: f.get('description'),
-      colors: f.get('colors').split(',').map(x => x.trim()).filter(Boolean),
-      sizes: f.get('sizes').split(',').map(x => x.trim()).filter(Boolean),
-      emoji: f.get('emoji') || '🛍️',
+      colors: String(f.get('colors') || '').split(',').map(s => s.trim()).filter(Boolean),
+      sizes: String(f.get('sizes') || '').split(',').map(s => s.trim()).filter(Boolean),
+      stock: Number(f.get('stock') || 0),
+      description: String(f.get('description') || '').trim(),
+      emoji: String(f.get('emoji') || '🛍️').trim(),
       image: previewImg,
       fitMode: editFitMode,
       photoSize: editPhotoSize,
       offer: f.get('offer') === 'on'
     };
-    setProducts(ps => editing?.id ? ps.map(x => x.id === editing.id ? p : x) : [p, ...ps]);
+    setProducts(p => (editing.id ? p.map(x => (x.id === d.id ? d : x)) : [d, ...p]));
     setEditing(null);
     setPreviewImg('');
     setRawUploadedImg('');
-    say('Produto salvo com tamanho e ajuste de foto aplicados.');
+    say('Produto salvo com sucesso!');
   }
 
-  const quickSearchTags = ['Camisa polo', 'Mochila', 'Tênis', 'Papelaria', 'Relógio'];
+  function handleCheckout() {
+    if (!cart.length) return;
+    if (cartHasStockIssue) {
+      say('Ajuste a quantidade dos itens com estoque insuficiente antes de finalizar.');
+      return;
+    }
+
+    const orderId = String(Date.now()).slice(-6);
+    const now = new Date();
+    const nowStr = now.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+    const payLabel = paymentMethod === 'pix' ? 'Pix' : 'Cartão na loja';
+
+    const pixPayload =
+      paymentMethod === 'pix'
+        ? generatePixPayload({
+            key: STORE_CONFIG.pixKey,
+            name: STORE_CONFIG.merchantName,
+            city: STORE_CONFIG.merchantCity,
+            amount: total,
+            txid: `MM${orderId}`
+          })
+        : '';
+
+    const initialStatus = paymentMethod === 'pix' ? 'Aguardando pagamento Pix' : 'Separado na loja (Cartão)';
+
+    const newOrder = {
+      id: orderId,
+      date: nowStr,
+      isoDate: getLocalISODate(now),
+      customer: customer || { name: 'Cliente', email: '', phone: '' },
+      items: cart,
+      total,
+      paymentMethod,
+      pixPayload,
+      status: initialStatus,
+      history: [{ at: nowStr, status: initialStatus }]
+    };
+
+    // Abate estoque dos produtos comprados
+    setProducts(prev =>
+      prev.map(p => {
+        const bought = cart
+          .filter(c => c.id === p.id)
+          .reduce((sum, c) => sum + Number(c.qty || 0), 0);
+        return bought > 0 ? { ...p, stock: Math.max(0, Number(p.stock || 0) - bought) } : p;
+      })
+    );
+
+    setOrders(o => [newOrder, ...o]);
+    if (customer?.email) {
+      setSeenOrderStates(prev => ({ ...prev, [orderId]: initialStatus }));
+    }
+    setCart([]);
+    setRemovedCartItem(null);
+    setDrawer(false);
+    setCopiedPix(false);
+    setActiveOrderModal(newOrder);
+
+    const itemsSummary = newOrder.items
+      .map(i => `• ${i.qty}x ${i.name} (${i.color} / ${i.size}) - ${money(i.price * i.qty)}`)
+      .join('\n');
+
+    const waText = encodeURIComponent(
+      `🛍️ *Novo Pedido #${orderId} - Moda & Magazine*\n\n` +
+      `*Cliente:* ${newOrder.customer.name}\n` +
+      `*Pagamento:* ${payLabel}\n` +
+      `*Total:* ${money(total)}\n\n` +
+      `*Itens:*\n${itemsSummary}`
+    );
+
+    window.open(`https://wa.me/${STORE_CONFIG.whatsapp}?text=${waText}`, '_blank', 'noopener,noreferrer');
+  }
+
+  function handleUpdateOrderStatus(orderId, nextStatus) {
+    const nowStr = new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+    setOrders(prev =>
+      prev.map(o =>
+        o.id === orderId
+          ? {
+              ...o,
+              status: nextStatus,
+              updatedAt: nowStr,
+              history: [...(o.history || []), { at: nowStr, status: nextStatus }]
+            }
+          : o
+      )
+    );
+    say(`Status do pedido #${orderId} atualizado para "${nextStatus}".`);
+  }
+
+  function handleDeleteOrder(orderId) {
+    const targetOrder = orders.find(o => o.id === orderId);
+    if (!targetOrder) return;
+
+    const deletedAt = new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+    setDeletedOrders(prev => [{ ...targetOrder, deletedAt }, ...prev]);
+    setOrders(prev => prev.filter(o => o.id !== orderId));
+
+    if (activeOrderModal?.id === orderId) setActiveOrderModal(null);
+    if (editingPayment?.id === orderId) setEditingPayment(null);
+    say(`Pedido #${orderId} excluído e registrado na aba de pedidos excluídos.`);
+  }
+
+  function handleSavePaymentEdit(e) {
+    e.preventDefault();
+    if (!editingPayment) return;
+    const f = new FormData(e.currentTarget);
+    const nextMethod = String(f.get('paymentMethod') || 'pix');
+    const nextTotal = Number(f.get('total') || 0);
+    const nextStatus = String(f.get('status') || editingPayment.status);
+    const nowStr = new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+
+    const nextPixPayload =
+      nextMethod === 'pix'
+        ? generatePixPayload({
+            key: STORE_CONFIG.pixKey,
+            name: STORE_CONFIG.merchantName,
+            city: STORE_CONFIG.merchantCity,
+            amount: nextTotal,
+            txid: `MM${editingPayment.id}`
+          })
+        : '';
+
+    setOrders(prev =>
+      prev.map(o =>
+        o.id === editingPayment.id
+          ? {
+              ...o,
+              paymentMethod: nextMethod,
+              total: nextTotal,
+              status: nextStatus,
+              pixPayload: nextPixPayload,
+              updatedAt: nowStr,
+              history: [...(o.history || []), { at: nowStr, status: nextStatus }]
+            }
+          : o
+      )
+    );
+    setEditingPayment(null);
+    say('Pagamento atualizado com sucesso!');
+  }
+
   const activeSlide = slides[currentSlide] || slides[0];
-  const currentPreset = PHOTO_SIZE_PRESETS[editPhotoSize] || PHOTO_SIZE_PRESETS['800x600'];
-  const waDirectLink = `https://wa.me/${STORE_CONFIG.whatsapp}?text=${encodeURIComponent('Olá! Gostaria de tirar uma dúvida sobre os produtos da Moda & Magazine.')}`;
 
   return (
     <>
       <header className="header" style={{ flexWrap: 'wrap', gap: 10 }}>
-        <button className="icon-btn mobile" onClick={() => setMobileMenuOpen(true)} aria-label="Menu"><Menu /></button>
-        <button className="brand" onClick={() => { setView('store'); setCategory('Todos'); setQuery(''); setOnlyOffers(false); }}>
-          <span className="brandmark">M<span>+</span></span>
-          <span>MODA <b>&</b> MAGAZINE<small>ESTILO • ACESSÓRIOS • PAPELARIA</small></span>
+        <button
+          type="button"
+          className="icon-btn mobile"
+          onClick={() => setMobileMenuOpen(v => !v)}
+          aria-label="Menu"
+        >
+          {mobileMenuOpen ? <X /> : <Menu />}
         </button>
 
-        {/* BARRA DE PROCURA APRIMORADA */}
+        <button type="button" className="brand" onClick={() => setView('store')}>
+          <span className="brandmark">M<span>+</span></span>
+          <span>MODA <b>&amp;</b> MAGAZINE<small>ESTILO • ACESSÓRIOS • PAPELARIA</small></span>
+        </button>
+
         <div style={{ position: 'relative', flex: '1 1 240px', minWidth: 0 }}>
           <div
             className="search"
             style={{
               border: searchFocused ? '1.5px solid #65157d' : '1.5px solid transparent',
               background: searchFocused ? '#fff' : '#f7f3f8',
-              transition: 'all 0.15s ease'
+              transition: '0.15s'
             }}
           >
             <Search size={18} />
             <input
-              placeholder="Procurar por produto, cor, tamanho ou categoria..."
               value={query}
               onFocus={() => setSearchFocused(true)}
               onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
-              onChange={e => {
-                setQuery(e.target.value);
-                if (view !== 'store') setView('store');
-              }}
+              onChange={e => { setQuery(e.target.value); setView('store'); }}
+              placeholder="Procurar por produto, cor, tamanho ou categoria..."
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery('')}
                 aria-label="Limpar busca"
-                style={{
-                  background: '#e5d9e9',
-                  color: '#4c125d',
-                  borderRadius: '50%',
-                  width: 22,
-                  height: 22,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0
-                }}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'inline-flex', color: '#777', padding: 2 }}
               >
-                <X size={13} />
+                <X size={15} />
               </button>
             )}
           </div>
 
-          {searchFocused && (
+          {searchFocused && query.trim().length > 0 && (
             <div
               style={{
                 position: 'absolute',
@@ -1252,139 +1216,176 @@ function App() {
                 left: 0,
                 right: 0,
                 background: '#fff',
-                border: '1px solid #e7dceb',
+                border: '1px solid #e6dfec',
                 borderRadius: 12,
-                padding: 10,
-                boxShadow: '0 12px 28px rgba(45, 14, 58, 0.14)',
-                zIndex: 40
+                boxShadow: '0 12px 28px rgba(35, 10, 46, 0.14)',
+                zIndex: 80,
+                maxHeight: 320,
+                overflowY: 'auto',
+                padding: 8
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                <small style={{ fontWeight: 700, color: '#6b4b73', fontSize: 11 }}>Buscas rápidas</small>
-                <small style={{ color: '#927f98', fontSize: 11 }}>{filtered.length} encontrados</small>
+              <div style={{ fontSize: 11, color: '#777', padding: '4px 8px' }}>
+                {filtered.length} {filtered.length === 1 ? 'resultado encontrado' : 'resultados encontrados'}
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {quickSearchTags.map(tag => (
-                  <button
-                    key={tag}
-                    type="button"
-                    onMouseDown={() => {
-                      setQuery(tag);
-                      setView('store');
-                      document.getElementById('catalogo')?.scrollIntoView({ behavior: 'smooth' });
-                    }}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: 999,
-                      background: '#f5eff7',
-                      color: '#5b1674',
-                      fontSize: 11,
-                      fontWeight: 600
-                    }}
-                  >
-                    {tag}
-                  </button>
-                ))}
-              </div>
+              {filtered.slice(0, 5).map(p => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onMouseDown={() => {
+                    setSelected(p);
+                    setSearchFocused(false);
+                  }}
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '8px',
+                    borderRadius: 8,
+                    border: 'none',
+                    background: 'transparent',
+                    textAlign: 'left',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <div style={{ width: 38, height: 38, borderRadius: 8, overflow: 'hidden', background: '#f7f3f8', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                    <ProductVisual item={p} />
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: '#241c29', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {p.name}
+                    </div>
+                    <small style={{ color: '#777' }}>{p.category}</small>
+                  </div>
+                  <strong style={{ fontSize: 13, color: '#65157d' }}>{money(p.price)}</strong>
+                </button>
+              ))}
+              {filtered.length === 0 && (
+                <div style={{ padding: '12px 8px', fontSize: 13, color: '#666' }}>
+                  Nenhum item corresponde a "{query}".
+                </div>
+              )}
             </div>
           )}
         </div>
 
         <nav style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button onClick={() => setView('customer')} style={{ position: 'relative' }}>
-            <User size={18} /> Minha conta
+          <button
+            type="button"
+            onClick={() => setView(customer ? 'orders' : 'customer')}
+            style={{ position: 'relative' }}
+          >
+            <User size={18} /> {customer ? customer.name.split(' ')[0] : 'Minha conta'}
             {unreadOrderUpdates.length > 0 && (
               <span
+                title="Atualização nos seus pedidos"
                 style={{
                   position: 'absolute',
-                  top: -4,
-                  right: -4,
-                  background: '#16a34a',
-                  color: '#fff',
-                  borderRadius: 999,
-                  fontSize: 10,
-                  fontWeight: 800,
-                  padding: '1px 5px'
+                  top: 2,
+                  right: 2,
+                  width: 9,
+                  height: 9,
+                  borderRadius: '50%',
+                  background: '#ef4444'
                 }}
-              >
-                {unreadOrderUpdates.length}
-              </span>
+              />
             )}
           </button>
-          <button onClick={() => setDrawer(true)}>
+
+          {admin && (
+            <button
+              type="button"
+              onClick={() => setView('admin')}
+              style={{
+                background: '#f3e8ff',
+                color: '#581c87',
+                fontWeight: 700,
+                borderRadius: 10,
+                padding: '7px 10px'
+              }}
+            >
+              <ShieldCheck size={17} /> Painel Admin
+            </button>
+          )}
+
+          <button type="button" onClick={() => setDrawer(true)}>
             <ShoppingBag size={18} /> Sacola <b className="count">{totalCartItems}</b>
           </button>
         </nav>
       </header>
 
-      {/* MENU MOBILE RESPONSIVO (INCLUI TODAS AS OPÇÕES DO ADMIN QUANDO LOGADO) */}
       {mobileMenuOpen && (
-        <div className="drawer-bg" onClick={() => setMobileMenuOpen(false)}>
-          <aside className="drawer" onClick={e => e.stopPropagation()} style={{ width: 'min(85vw, 320px)' }}>
-            <div className="drawer-head">
-              <h2>Menu</h2>
-              <button onClick={() => setMobileMenuOpen(false)}><X /></button>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <button className="add-btn" onClick={() => { setView('store'); setMobileMenuOpen(false); }}>Loja</button>
-              <button className="add-btn" onClick={() => { setView('customer'); setMobileMenuOpen(false); }}>Minha conta</button>
-              <button className="add-btn" onClick={() => { setView('orders'); setMobileMenuOpen(false); }}>
-                Meus pedidos {unreadOrderUpdates.length > 0 ? `(${unreadOrderUpdates.length} novo)` : ''}
+        <div
+          style={{
+            background: '#fff',
+            borderBottom: '1px solid #eee7f0',
+            padding: '12px 16px',
+            display: 'grid',
+            gap: 8
+          }}
+        >
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {categories.map(c => (
+              <button
+                key={c}
+                type="button"
+                className={category === c ? 'chip active' : 'chip'}
+                onClick={() => {
+                  setCategory(c);
+                  setView('store');
+                  setMobileMenuOpen(false);
+                }}
+              >
+                {c}
               </button>
-
-              {admin ? (
-                <>
-                  <hr style={{ border: 'none', borderTop: '1px solid #ece4f0', margin: '4px 0' }} />
-                  <small style={{ fontWeight: 800, color: '#65157d', fontSize: 11 }}>PAINEL ADMINISTRATIVO</small>
-                  <button className="add-btn" onClick={() => { setView('admin'); setAdminSection('overview'); setMobileMenuOpen(false); }}>
-                    Vendas & Resumo
-                  </button>
-                  <button className="add-btn" onClick={() => { setView('admin'); setAdminSection('products'); setMobileMenuOpen(false); }}>
-                    Produtos ({products.length})
-                  </button>
-                  <button className="add-btn" onClick={() => { setView('admin'); setAdminSection('slides'); setMobileMenuOpen(false); }}>
-                    Slides (3)
-                  </button>
-                  <button className="add-btn" onClick={() => { setView('admin'); setEditing({}); setMobileMenuOpen(false); }}>
-                    Novo produto
-                  </button>
-                  <button className="add-btn" onClick={() => { handleExportExcel(); setMobileMenuOpen(false); }}>
-                    Exportar Excel
-                  </button>
-                  <button className="add-btn" onClick={() => { setView('admin'); excelInputRef.current?.click(); setMobileMenuOpen(false); }}>
-                    Importar Excel
-                  </button>
-                  <button
-                    type="button"
-                    className="danger"
-                    onClick={handleLogoutAdmin}
-                    style={{ padding: '10px 12px', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}
-                  >
-                    Sair do Admin
-                  </button>
-                </>
-              ) : (
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingTop: 4 }}>
+            <button
+              type="button"
+              className="chip"
+              onClick={() => {
+                setView(customer ? 'orders' : 'customer');
+                setMobileMenuOpen(false);
+              }}
+            >
+              {customer ? 'Meus pedidos' : 'Entrar na minha conta'}
+            </button>
+            {admin ? (
+              <>
                 <button
-                  className="add-btn"
+                  type="button"
+                  className="chip active"
                   onClick={() => {
-                    setOtpStep('phone');
-                    setAdminPhone('');
-                    setAdminSection('overview');
-                    setView('adminLogin');
+                    setView('admin');
                     setMobileMenuOpen(false);
                   }}
                 >
-                  Painel Administrativo
+                  Abrir Painel Admin
                 </button>
-              )}
-            </div>
-          </aside>
+                <button type="button" className="chip danger" onClick={handleLogoutAdmin}>
+                  Sair do Admin
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="chip"
+                onClick={() => {
+                  setView('adminLogin');
+                  setMobileMenuOpen(false);
+                }}
+              >
+                Acesso administrativo
+              </button>
+            )}
+          </div>
         </div>
       )}
 
       {view === 'store' && (
         <>
-          {/* SLIDE AUTOMÁTICO DE 3 BANNERS EM TAMANHO PADRÃO DO SITE */}
           <div
             className="hero"
             onMouseEnter={() => setSlidePaused(true)}
@@ -1396,7 +1397,7 @@ function App() {
               gap: 'clamp(16px, 4vw, 36px)',
               backgroundColor: activeSlide.bgColor || '#4c125d',
               backgroundImage: activeSlide.image
-                ? `linear-gradient(90deg, rgba(24, 9, 34, 0.84) 0%, rgba(24, 9, 34, 0.45) 60%, rgba(24, 9, 34, 0.2) 100%), url(${activeSlide.image})`
+                ? `linear-gradient(90deg, rgba(28, 8, 38, 0.86) 0%, rgba(44, 12, 58, 0.58) 55%, rgba(44, 12, 58, 0.25) 100%), url(${activeSlide.image})`
                 : undefined,
               backgroundSize: 'cover',
               backgroundPosition: 'center',
@@ -1404,13 +1405,13 @@ function App() {
             }}
           >
             <div style={{ position: 'relative', zIndex: 2, maxWidth: 560 }}>
-              {activeSlide.eyebrow && <span className="eyebrow">{activeSlide.eyebrow}</span>}
+              <span className="eyebrow">{activeSlide.eyebrow}</span>
               <h1 style={{ fontSize: 'clamp(1.8rem, 4.8vw, 3.1rem)', lineHeight: 1.08 }}>
                 {activeSlide.title}
               </h1>
               <p>{activeSlide.subtitle}</p>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <button className="yellow-btn" onClick={() => handleSlideAction(activeSlide)}>
+                <button type="button" className="yellow-btn" onClick={() => handleSlideAction(activeSlide)}>
                   {activeSlide.buttonText || 'Explorar produtos'} <span>→</span>
                 </button>
                 {admin && (
@@ -1418,13 +1419,13 @@ function App() {
                     type="button"
                     onClick={() => setEditingSlide(activeSlide)}
                     style={{
-                      background: 'rgba(255,255,255,0.18)',
+                      background: 'rgba(255,255,255,0.16)',
                       color: '#fff',
-                      border: '1px solid rgba(255,255,255,0.4)',
-                      borderRadius: 999,
-                      padding: '10px 16px',
+                      border: '1px solid rgba(255,255,255,0.35)',
+                      borderRadius: 10,
+                      padding: '10px 14px',
                       fontSize: 13,
-                      fontWeight: 700,
+                      fontWeight: 600,
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: 6,
@@ -1437,13 +1438,11 @@ function App() {
               </div>
             </div>
 
-            {!activeSlide.image && (
-              <div className="hero-art" style={{ position: 'relative', zIndex: 2 }}>
-                <div className="orbit">M<span>+</span></div>
-                <div className="hero-sticker">SLIDE {currentSlide + 1}/3<br /><b>DESTAQUE</b></div>
-                <div className="hero-emoji">{activeSlide.emoji || '🛍️'}</div>
-              </div>
-            )}
+            <div className="hero-art" style={{ position: 'relative', zIndex: 2 }}>
+              <div className="orbit">M<span>+</span></div>
+              <div className="hero-sticker">SLIDE {currentSlide + 1}/{slides.length}<br /><b>DESTAQUE</b></div>
+              <div className="hero-emoji">{activeSlide.emoji || '🛍️'}</div>
+            </div>
 
             <button
               type="button"
@@ -1514,12 +1513,12 @@ function App() {
                   aria-label={`Ir para slide ${idx + 1}`}
                   onClick={() => setCurrentSlide(idx)}
                   style={{
-                    width: currentSlide === idx ? 26 : 10,
+                    width: idx === currentSlide ? 26 : 10,
                     height: 10,
                     borderRadius: 999,
-                    background: currentSlide === idx ? '#ffdb3a' : 'rgba(255,255,255,0.45)',
+                    background: idx === currentSlide ? '#ffdb3a' : 'rgba(255,255,255,0.45)',
                     border: 'none',
-                    transition: 'all 0.25s ease',
+                    transition: '0.25s',
                     cursor: 'pointer',
                     padding: 0
                   }}
@@ -1541,20 +1540,15 @@ function App() {
                 <h2>Encontre o que combina com você</h2>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span className="muted">
-                  {filtered.length} {filtered.length === 1 ? 'produto encontrado' : 'produtos encontrados'}
-                </span>
-                {(query || category !== 'Todos' || onlyOffers) && (
+                <span className="muted">{filtered.length} produtos encontrados</span>
+                {(category !== 'Todos' || onlyOffers || query) && (
                   <button
                     type="button"
-                    onClick={() => { setQuery(''); setCategory('Todos'); setOnlyOffers(false); }}
-                    style={{
-                      background: '#f4eaf7',
-                      color: '#65157d',
-                      borderRadius: 999,
-                      padding: '5px 11px',
-                      fontSize: 11,
-                      fontWeight: 700
+                    className="chip"
+                    onClick={() => {
+                      setCategory('Todos');
+                      setOnlyOffers(false);
+                      setQuery('');
                     }}
                   >
                     Limpar filtros
@@ -1565,7 +1559,14 @@ function App() {
 
             <div className="chips" style={{ flexWrap: 'wrap', gap: 8 }}>
               {categories.map(c => (
-                <button className={category === c ? 'chip active' : 'chip'} onClick={() => setCategory(c)} key={c}>{c}</button>
+                <button
+                  type="button"
+                  key={c}
+                  className={category === c ? 'chip active' : 'chip'}
+                  onClick={() => setCategory(c)}
+                >
+                  {c}
+                </button>
               ))}
               <button
                 type="button"
@@ -1586,7 +1587,11 @@ function App() {
               }}
             >
               {filtered.map(p => (
-                <article className="product" key={p.id} style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                <article
+                  className="product"
+                  key={p.id}
+                  style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}
+                >
                   <div style={{ position: 'relative', aspectRatio: '4 / 3', width: '100%', overflow: 'hidden', borderRadius: 12 }}>
                     <button
                       type="button"
@@ -1597,1604 +1602,1176 @@ function App() {
                       <ProductVisual item={p} className="product-emoji" />
                       {p.offer && <b className="sale">OFERTA</b>}
                     </button>
-                    {p.image && (
-                      <button
-                        type="button"
-                        onClick={() => openZoomModal(p)}
-                        title="Ampliar foto"
-                        style={{
-                          position: 'absolute',
-                          bottom: 8,
-                          right: 8,
-                          background: 'rgba(17, 17, 24, 0.72)',
-                          color: '#fff',
-                          border: 'none',
-                          borderRadius: 8,
-                          padding: '6px 8px',
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 4,
-                          fontSize: 12
-                        }}
-                      >
-                        <ZoomIn size={14} /> Zoom
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      title="Ampliar imagem"
+                      onClick={() => { setZoomItem(p); setZoomLevel(1); }}
+                      style={{
+                        position: 'absolute',
+                        right: 8,
+                        bottom: 8,
+                        background: 'rgba(255,255,255,0.92)',
+                        border: '1px solid #ddd',
+                        borderRadius: 8,
+                        padding: '5px 7px',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color: '#333'
+                      }}
+                    >
+                      <ZoomIn size={14} /> Zoom
+                    </button>
                   </div>
                   <div className="product-info" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
                     <small>{p.category}</small>
                     <h3>{p.name}</h3>
                     <p>{p.description}</p>
                     <div className="price" style={{ marginTop: 'auto' }}>
-                      {money(p.price)} {p.old > p.price && <del>{money(p.old)}</del>}
+                      {money(p.price)} {p.old > 0 && <del>{money(p.old)}</del>}
                     </div>
-                    <button className="add-btn" disabled={!p.stock} onClick={() => setSelected(p)}>
-                      {p.stock ? <>Ver opções <Plus size={16} /></> : 'Esgotado'}
+                    <button
+                      type="button"
+                      className="add-btn"
+                      onClick={() => setSelected(p)}
+                      disabled={p.stock <= 0}
+                    >
+                      {p.stock > 0 ? (
+                        <>
+                          Ver opções <Plus size={16} />
+                        </>
+                      ) : (
+                        'Esgotado'
+                      )}
                     </button>
                   </div>
                 </article>
               ))}
             </div>
-
-            {!filtered.length && (
-              <div className="empty">
-                <p style={{ marginBottom: 10 }}>Nenhum produto encontrado para <b>"{query}"</b>.</p>
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={() => { setQuery(''); setCategory('Todos'); setOnlyOffers(false); }}
-                >
-                  Mostrar todos os produtos
-                </button>
-              </div>
-            )}
+            {!filtered.length && <p className="empty">Nenhum produto encontrado para essa busca.</p>}
           </main>
-
-          <footer>
-            <div className="footer-brand">MODA <b>&</b> MAGAZINE</div>
-            <p>Moda, acessórios e papelaria em um só lugar.</p>
-            <small>© {new Date().getFullYear()} Moda & Magazine. Todos os direitos reservados.</small>
-            <button onClick={() => { setOtpStep('phone'); setAdminPhone(''); setAdminSection('overview'); setView(admin ? 'admin' : 'adminLogin'); }}>
-              Acesso administrativo
-            </button>
-          </footer>
         </>
       )}
 
       {view === 'customer' && (
-        <main className="panel narrow" style={{ width: 'min(94%, 520px)', margin: '24px auto', padding: 'clamp(16px, 4vw, 28px)' }}>
-          <button className="back" onClick={() => setView('store')}><ArrowLeft size={16} /> Voltar à loja</button>
-          <h2>Minha conta</h2>
-          {customer ? (
-            <>
-              <p>Olá, <b>{customer.name}</b>!</p>
-              <p>{customer.email} {customer.phone && `• ${customer.phone}`}</p>
-              {unreadOrderUpdates.length > 0 && (
-                <div
-                  style={{
-                    background: '#eefdf4',
-                    border: '1px solid #86efac',
-                    color: '#166534',
-                    borderRadius: 10,
-                    padding: '10px 12px',
-                    marginBottom: 12,
-                    fontSize: 13,
-                    fontWeight: 600,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8
-                  }}
-                >
-                  <Bell size={16} />
-                  <span>Você tem {unreadOrderUpdates.length} atualização(ões) nos seus pedidos!</span>
-                </div>
-              )}
-              <button className="primary" onClick={() => setView('orders')}>
-                Meus pedidos {unreadOrderUpdates.length > 0 ? `(${unreadOrderUpdates.length} novidade)` : ''}
-              </button>
-              <button className="text-btn" onClick={() => { setCustomer(null); say('Você saiu da conta.'); }}>Sair</button>
-            </>
-          ) : (
-            <form className="form" onSubmit={e => {
+        <section className="panel narrow">
+          <button type="button" className="back" onClick={() => setView('store')}>
+            <ArrowLeft size={16} /> Voltar à loja
+          </button>
+          <h2>{customer ? 'Minha conta' : 'Entrar ou cadastrar'}</h2>
+          <form
+            className="form"
+            onSubmit={e => {
               e.preventDefault();
               setCustomer(custForm);
-              if (cart.length) {
-                setDrawer(true);
-                setView('store');
-                say('Dados salvos! Agora finalize sua sacola.');
-              } else {
-                setView('store');
-                say('Cadastro salvo neste navegador.');
-              }
-            }}>
-              <p>Informe seus dados para separar suas peças ou gerar seu Pix no site.</p>
-              <label>Nome completo<input required value={custForm.name} onChange={e => setCustForm({ ...custForm, name: e.target.value })} /></label>
-              <label>Telefone / Celular<input required placeholder="(11) 99999-9999" value={custForm.phone} onChange={e => setCustForm({ ...custForm, phone: e.target.value })} /></label>
-              <label>E-mail<input required type="email" value={custForm.email} onChange={e => setCustForm({ ...custForm, email: e.target.value })} /></label>
-              <button className="primary">Salvar e continuar</button>
-            </form>
-          )}
-        </main>
+              setView('store');
+              say('Dados salvos!');
+            }}
+          >
+            <label>Nome completo<input required defaultValue={customer?.name} onChange={e => setCustForm({ ...custForm, name: e.target.value })} /></label>
+            <label>E-mail<input required type="email" defaultValue={customer?.email} onChange={e => setCustForm({ ...custForm, email: e.target.value })} /></label>
+            <label>WhatsApp<input required defaultValue={customer?.phone} onChange={e => setCustForm({ ...custForm, phone: e.target.value })} /></label>
+            <button type="submit" className="primary">Continuar</button>
+            {customer && (
+              <>
+                <button type="button" className="text-btn" onClick={() => setView('orders')}>
+                  Meus pedidos ({customerActiveOrders.length})
+                </button>
+                <button type="button" className="text-btn" onClick={() => { setCustomer(null); setView('store'); }}>
+                  Sair
+                </button>
+              </>
+            )}
+          </form>
+        </section>
       )}
 
       {view === 'orders' && (
-        <main className="panel" style={{ width: 'min(94%, 920px)', margin: '24px auto', padding: 'clamp(16px, 4vw, 28px)' }}>
-          <button className="back" onClick={() => setView('store')}><ArrowLeft size={16} /> Voltar à loja</button>
-          <h2>Meus pedidos</h2>
+        <section className="panel">
+          <button type="button" className="back" onClick={() => setView('store')}>
+            <ArrowLeft size={16} /> Voltar à loja
+          </button>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+            <h2 style={{ margin: 0 }}>Meus pedidos</h2>
+            <span className="muted" style={{ fontSize: 12 }}>
+              Acompanhe aqui o status atualizado pela loja
+            </span>
+          </div>
+
+          {customerDeletedOrders.length > 0 && (
+            <div
+              style={{
+                marginTop: 12,
+                padding: '12px 14px',
+                borderRadius: 12,
+                background: '#fef2f2',
+                border: '1px solid #fecaca',
+                color: '#991b1b',
+                fontSize: 13
+              }}
+            >
+              <strong>Aviso da loja:</strong>{' '}
+              {customerDeletedOrders.length === 1
+                ? `O pedido #${customerDeletedOrders[0].id} foi excluído pelo administrador em ${customerDeletedOrders[0].deletedAt}.`
+                : `${customerDeletedOrders.length} pedidos foram excluídos pelo administrador (${customerDeletedOrders.map(d => `#${d.id}`).join(', ')}).`}
+            </div>
+          )}
 
           {customerActiveOrders.map(o => (
-            <div className="order" key={o.id} style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', flexWrap: 'wrap', gap: 10 }}>
+            <div className="order" key={o.id} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                 <div>
-                  <b>#{o.id}</b> • <span>{o.date}</span> • <span>{o.paymentMethod === 'pix' ? 'Pix' : 'Cartão na loja'}</span> • <b>{money(o.total)}</b>
+                  <strong>Pedido #{o.id}</strong>
+                  <small style={{ display: 'block', color: '#666' }}>
+                    {o.date} • {(o.items || []).map(i => `${i.qty}x ${i.name} (${i.color}/${i.size})`).join(', ')}
+                  </small>
+                  <small style={{ color: '#555' }}>
+                    Pagamento: <b>{o.paymentMethod === 'pix' ? 'Pix' : 'Cartão na loja'}</b>
+                  </small>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                   <span
+                    className="chip"
                     style={{
-                      fontWeight: 700,
-                      fontSize: 12,
-                      padding: '4px 10px',
-                      borderRadius: 999,
-                      background: o.status === 'Cancelado' ? '#fee2e2' : o.status.includes('Separado') || o.status.includes('Pago') ? '#dcfce7' : '#f3e8ff',
-                      color: o.status === 'Cancelado' ? '#991b1b' : o.status.includes('Separado') || o.status.includes('Pago') ? '#166534' : '#6b21a8'
+                      background: o.status === 'Entregue' ? '#dcfce7' : o.status === 'Cancelado' ? '#fee2e2' : '#f3e8ff',
+                      color: o.status === 'Entregue' ? '#166534' : o.status === 'Cancelado' ? '#991b1b' : '#581c87',
+                      fontWeight: 700
                     }}
                   >
+                    <Bell size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
                     {o.status}
                   </span>
-                  <button
-                    type="button"
-                    className="add-btn"
-                    style={{ padding: '5px 10px', fontSize: 12, width: 'auto', marginTop: 0 }}
-                    onClick={() => setActiveOrderModal(o)}
-                  >
-                    Detalhes / Pix
+                  {o.paymentMethod === 'pix' && o.pixPayload && (
+                    <button type="button" className="chip" onClick={() => { setCopiedPix(false); setActiveOrderModal(o); }}>
+                      <QrCode size={14} style={{ marginRight: 4, verticalAlign: 'middle' }} /> Ver Pix
+                    </button>
+                  )}
+                  <button type="button" className="chip" onClick={() => handleCopyOrderSummary(o)}>
+                    <Copy size={13} style={{ marginRight: 4, verticalAlign: 'middle' }} /> Copiar resumo
                   </button>
+                  <b>{money(o.total)}</b>
                 </div>
               </div>
 
-              <small style={{ color: '#555' }}>
-                {(o.items || []).map(i => `${i.qty}x ${i.name} (${i.color}/${i.size})`).join(', ')}
-              </small>
-
               {Array.isArray(o.history) && o.history.length > 0 && (
-                <div style={{ width: '100%', background: '#faf8fc', border: '1px solid #ece4f2', borderRadius: 8, padding: '8px 10px' }}>
-                  <small style={{ fontWeight: 700, color: '#5b1674', display: 'flex', alignItems: 'center', gap: 4, marginBottom: 4 }}>
-                    <Clock size={12} /> HISTÓRICO DO PEDIDO:
-                  </small>
-                  {o.history.map((h, idx) => (
-                    <div key={idx} style={{ fontSize: 12, color: '#444', marginTop: 2 }}>
-                      <b>{h.at}</b> — <b>{h.status}</b>: {h.detail}
-                    </div>
-                  ))}
+                <div style={{ background: '#faf8fc', border: '1px solid #ece4f2', borderRadius: 8, padding: '8px 10px', fontSize: 12, color: '#444' }}>
+                  <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#581c87', marginBottom: 4 }}>
+                    <Clock size={12} /> Histórico de atualizações:
+                  </strong>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {o.history.map((h, idx) => (
+                      <span key={idx} style={{ background: '#fff', border: '1px solid #e7dff0', borderRadius: 6, padding: '2px 7px' }}>
+                        {h.at} — <b>{h.status}</b>
+                      </span>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
           ))}
 
-          {customerDeletedOrders.length > 0 && (
-            <div style={{ marginTop: 18 }}>
-              <h3 style={{ fontSize: 14, color: '#991b1b', marginBottom: 8 }}>Pedidos removidos pela administração</h3>
-              {customerDeletedOrders.map(o => (
-                <div
-                  className="order"
-                  key={`del_${o.id}`}
-                  style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4, background: '#fef2f2', borderColor: '#fecaca' }}
-                >
-                  <div>
-                    <b>#{o.id}</b> • <b>{money(o.total)}</b> • <span style={{ color: '#991b1b', fontWeight: 700 }}>Removido pelo admin</span>
-                  </div>
-                  <small style={{ color: '#7f1d1d' }}>
-                    Removido em {o.deletedAt || o.date}. Se tiver dúvida sobre pagamento ou separação, fale conosco pelo WhatsApp.
-                  </small>
-                </div>
-              ))}
-            </div>
-          )}
-
           {!customerActiveOrders.length && !customerDeletedOrders.length && (
-            <p className="muted">Seus pedidos aparecerão aqui.</p>
+            <p className="empty">Você ainda não fez pedidos.</p>
           )}
-        </main>
+        </section>
       )}
 
-      {/* LOGIN ADMINISTRATIVO: SEM EXIBIR O NÚMERO CADASTRADO NA TELA */}
       {view === 'adminLogin' && (
-        <main className="panel narrow" style={{ width: 'min(94%, 480px)', margin: '24px auto', padding: 'clamp(16px, 4vw, 28px)' }}>
-          <button className="back" onClick={() => setView('store')}><ArrowLeft size={16} /> Voltar à loja</button>
-          <div className="admin-mark"><ShieldCheck size={30} /></div>
-          <h2>Área administrativa</h2>
-          <p className="muted">Envie o código de acesso para o WhatsApp e digite-o aqui para entrar.</p>
+        <section className="panel narrow">
+          <button type="button" className="back" onClick={() => { setView('store'); setOtpStep('phone'); }}>
+            <ArrowLeft size={16} /> Voltar à loja
+          </button>
+          <div className="admin-mark"><ShieldCheck size={28} /></div>
+          <h2>Acesso administrativo</h2>
+          <p className="muted" style={{ marginBottom: 14 }}>
+            Informe o número de WhatsApp autorizado do administrador para receber o código de acesso.
+          </p>
 
           {otpStep === 'phone' ? (
-            <form className="form" onSubmit={handleSendCodeToWhatsApp}>
+            <form className="form" onSubmit={handleSendAdminOtp}>
               <label>
-                WhatsApp para receber o código (opcional)
-                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                  <Phone size={16} style={{ position: 'absolute', left: 12, color: '#65157d' }} />
-                  <input
-                    type="tel"
-                    inputMode="tel"
-                    placeholder="Enviar para o número cadastrado"
-                    value={adminPhone}
-                    onChange={e => setAdminPhone(e.target.value)}
-                    style={{ paddingLeft: 36, width: '100%', fontWeight: 600 }}
-                  />
-                </div>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <Phone size={14} /> Número de WhatsApp do Administrador
+                </span>
+                <input
+                  required
+                  type="tel"
+                  placeholder="Digite o WhatsApp autorizado com DDD"
+                  value={adminPhone}
+                  onChange={e => setAdminPhone(e.target.value)}
+                />
               </label>
-              <button
-                type="submit"
-                className="primary"
-                style={{ background: '#16a34a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
-              >
-                <MessageCircle size={18} /> Enviar código para entrar no WhatsApp
+              <button type="submit" className="primary">
+                Enviar código no WhatsApp
               </button>
             </form>
           ) : (
-            <form className="form" onSubmit={handleVerifyAdminCode}>
-              <p style={{ fontSize: 13, color: '#444', margin: 0 }}>
-                Enviamos o código para o WhatsApp. Digite o código de 6 dígitos recebido no celular:
-              </p>
-
-              <label>
-                Digite o código de 6 dígitos recebido no WhatsApp
-                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                  <KeyRound size={16} style={{ position: 'absolute', left: 12, color: '#888' }} />
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    required
-                    placeholder="000000"
-                    value={otpInput}
-                    onChange={e => setOtpInput(e.target.value.replace(/\D/g, ''))}
-                    style={{ paddingLeft: 36, letterSpacing: 4, fontWeight: 700, fontSize: 18, width: '100%' }}
-                  />
-                </div>
-              </label>
-
-              <button type="submit" className="primary">Validar e entrar</button>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6 }}>
-                <button
-                  type="button"
-                  className="text-btn"
-                  onClick={() => { setOtpStep('phone'); setOtpInput(''); }}
-                  style={{ fontSize: 13 }}
-                >
-                  Voltar
-                </button>
-                <button
-                  type="button"
-                  className="text-btn"
-                  onClick={() => handleSendCodeToWhatsApp()}
-                  style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                >
-                  <RefreshCw size={13} /> Enviar código novamente
-                </button>
+            <form className="form" onSubmit={handleVerifyAdminOtp}>
+              <div style={{ background: '#f5effb', padding: 12, borderRadius: 10, fontSize: 13, color: '#4c125d' }}>
+                Código enviado para o WhatsApp informado (<b>{formatPhoneBR(adminPhone)}</b>).
               </div>
+              <label>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <KeyRound size={14} /> Código de 6 dígitos
+                </span>
+                <input
+                  required
+                  maxLength={6}
+                  inputMode="numeric"
+                  placeholder="000000"
+                  value={otpInput}
+                  onChange={e => setOtpInput(e.target.value.replace(/\D/g, ''))}
+                  style={{ letterSpacing: 6, fontSize: 18, fontWeight: 700, textAlign: 'center' }}
+                />
+              </label>
+              <button type="submit" className="primary">Validar e entrar no painel</button>
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() => { setOtpStep('phone'); setOtpInput(''); }}
+              >
+                <RefreshCw size={14} style={{ marginRight: 4, verticalAlign: 'middle' }} /> Digitar outro número
+              </button>
             </form>
           )}
-        </main>
+        </section>
       )}
 
-      {/* PAINEL ADMINISTRATIVO FUTURÍSTICO COM MENU COMPLETO EM TELAS MENORES */}
       {view === 'admin' && admin && (
-        <main
-          className="admin"
-          style={{
-            background: 'linear-gradient(145deg, #0d0917 0%, #160f28 55%, #0b1220 100%)',
-            color: '#f3efff',
-            minHeight: 'calc(100dvh - 70px)'
-          }}
-        >
-          <aside
-            style={{
-              background: 'rgba(22, 15, 42, 0.88)',
-              borderRight: '1px solid rgba(139, 92, 246, 0.28)',
-              backdropFilter: 'blur(12px)'
-            }}
-          >
-            <div className="admin-logo" style={{ color: '#fff' }}>
-              M+ <b style={{ color: '#22d3ee' }}>CYBER ADM</b>
-            </div>
+        <div className="admin">
+          <aside>
+            <div className="admin-logo">M+ <b>ADMIN</b></div>
             <button
+              type="button"
               className={adminSection === 'overview' ? 'side-active' : ''}
               onClick={() => setAdminSection('overview')}
-              style={adminSection !== 'overview' ? { color: '#d8cef0' } : undefined}
             >
-              <LayoutDashboard size={17} /> Vendas & Resumo
+              <LayoutDashboard size={17} /> Visão geral &amp; Vendas
             </button>
             <button
+              type="button"
               className={adminSection === 'products' ? 'side-active' : ''}
               onClick={() => setAdminSection('products')}
-              style={adminSection !== 'products' ? { color: '#d8cef0' } : undefined}
             >
               <Package size={17} /> Produtos ({products.length})
             </button>
             <button
+              type="button"
               className={adminSection === 'slides' ? 'side-active' : ''}
               onClick={() => setAdminSection('slides')}
-              style={adminSection !== 'slides' ? { color: '#d8cef0' } : undefined}
             >
-              <SlidersHorizontal size={17} /> Slides (3)
+              <SlidersHorizontal size={17} /> Slides da vitrine ({slides.length})
             </button>
-            <button onClick={() => setEditing({})} style={{ color: '#67e8f9' }}>
-              <Plus size={17} /> Novo produto
+            <button type="button" onClick={() => setView('store')}>
+              <ArrowLeft size={17} /> Voltar para a loja
             </button>
-            <button onClick={handleExportExcel} style={{ color: '#d8cef0' }}>
-              <Download size={17} /> Exportar Excel
-            </button>
-            <button onClick={() => excelInputRef.current?.click()} style={{ color: '#d8cef0' }}>
-              <Upload size={17} /> Importar Excel
-            </button>
-            <button onClick={() => setView('store')} style={{ color: '#d8cef0' }}>
-              <Store size={17} /> Ver loja
-            </button>
-            <button onClick={handleLogoutAdmin} style={{ color: '#fda4af' }}>
-              <LogOut size={17} /> Sair
+            <button type="button" onClick={handleLogoutAdmin}>
+              <LogOut size={17} /> Sair do Admin
             </button>
           </aside>
 
-          <section className="admin-content" style={{ color: '#f3efff', padding: 'clamp(12px, 3vw, 26px)' }}>
-            <input
-              ref={excelInputRef}
-              type="file"
-              accept=".csv,.xls,.xlsx,text/csv"
-              onChange={handleImportExcelFile}
-              style={{ display: 'none' }}
-            />
-
-            {/* MENU SUPERIOR FUTURÍSTICO COM TODAS AS OPÇÕES DO ADMIN PARA TELAS MENORES */}
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-                background: 'rgba(26, 18, 48, 0.9)',
-                border: '1px solid rgba(34, 211, 238, 0.28)',
-                boxShadow: '0 8px 28px rgba(0, 0, 0, 0.35)',
-                borderRadius: 16,
-                padding: '12px',
-                marginBottom: 18
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                <div>
-                  <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.4, color: '#22d3ee', textTransform: 'uppercase' }}>
-                    CONTROLE FUTURÍSTICO • ADM ATIVO
-                  </span>
-                  <h2 style={{ margin: '2px 0 0', fontSize: 'clamp(1.15rem, 3.5vw, 1.5rem)', color: '#fff' }}>
-                    Painel Administrativo
-                  </h2>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className="primary small"
-                    onClick={() => setEditing({})}
-                    style={{ background: 'linear-gradient(90deg, #7c3aed, #06b6d4)', color: '#fff', border: 'none' }}
-                  >
-                    <Plus size={14} /> Novo produto
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setView('store')}
-                    style={{
-                      padding: '7px 10px',
-                      borderRadius: 9,
-                      border: '1px solid rgba(255,255,255,0.18)',
-                      background: 'rgba(255,255,255,0.06)',
-                      color: '#f3efff',
-                      fontSize: 12,
-                      fontWeight: 700,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 5,
-                      cursor: 'pointer'
-                    }}
-                  >
-                    <Store size={14} /> Ver loja
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleLogoutAdmin}
-                    style={{
-                      padding: '7px 10px',
-                      borderRadius: 9,
-                      border: '1px solid rgba(251, 113, 133, 0.45)',
-                      background: 'rgba(225, 29, 72, 0.18)',
-                      color: '#fda4af',
-                      fontSize: 12,
-                      fontWeight: 700,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 5,
-                      cursor: 'pointer'
-                    }}
-                  >
-                    <LogOut size={14} /> Sair
-                  </button>
-                </div>
+          <section className="admin-content">
+            <div className="admin-top" style={{ flexWrap: 'wrap', gap: 10 }}>
+              <div>
+                <h2 style={{ margin: 0 }}>Painel Administrativo</h2>
+                <small className="muted">Gerencie produtos, planilhas Excel, slides e vendas</small>
               </div>
-
-              {/* ABAS PRINCIPAIS DO ADMIN */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(105px, 1fr))',
-                  gap: 6
-                }}
-              >
-                {[
-                  { id: 'overview', label: 'Vendas & Resumo', icon: LayoutDashboard },
-                  { id: 'products', label: `Produtos (${products.length})`, icon: Package },
-                  { id: 'slides', label: 'Slides (3)', icon: SlidersHorizontal }
-                ].map(item => {
-                  const IconComp = item.icon;
-                  const active = adminSection === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setAdminSection(item.id)}
-                      style={{
-                        padding: '8px 10px',
-                        borderRadius: 10,
-                        border: active ? '1px solid #22d3ee' : '1px solid rgba(255,255,255,0.12)',
-                        background: active ? 'rgba(34, 211, 238, 0.16)' : 'rgba(255,255,255,0.04)',
-                        color: active ? '#67e8f9' : '#e5def8',
-                        fontWeight: 700,
-                        fontSize: 12,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 6,
-                        cursor: 'pointer'
-                      }}
-                    >
-                      <IconComp size={14} /> {item.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* AÇÕES EXCEL E CATÁLOGO EM GRADE RESPONSIVA */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
-                  gap: 6
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={handleDownloadExcelTemplate}
-                  style={{
-                    padding: '7px 8px',
-                    borderRadius: 9,
-                    border: '1px solid rgba(167, 139, 250, 0.3)',
-                    background: 'rgba(124, 58, 237, 0.14)',
-                    color: '#ede9fe',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 4,
-                    cursor: 'pointer'
-                  }}
-                >
-                  <FileSpreadsheet size={13} /> Modelo CSV
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="chip" onClick={handleDownloadExcelTemplate}>
+                  <FileSpreadsheet size={15} style={{ marginRight: 5, verticalAlign: 'middle' }} />
+                  Planilha Modelo
+                </button>
+                <button type="button" className="chip" onClick={handleExportExcel}>
+                  <Download size={15} style={{ marginRight: 5, verticalAlign: 'middle' }} />
+                  Exportar Excel (.csv)
                 </button>
                 <button
                   type="button"
+                  className="chip"
                   onClick={() => excelInputRef.current?.click()}
-                  style={{
-                    padding: '7px 8px',
-                    borderRadius: 9,
-                    border: '1px solid rgba(167, 139, 250, 0.3)',
-                    background: 'rgba(124, 58, 237, 0.14)',
-                    color: '#ede9fe',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 4,
-                    cursor: 'pointer'
-                  }}
+                  style={{ background: '#ecfdf5', color: '#065f46', border: '1px solid #a7f3d0', fontWeight: 600 }}
                 >
-                  <Upload size={13} /> Importar Excel
+                  <Upload size={15} style={{ marginRight: 5, verticalAlign: 'middle' }} />
+                  Importar Excel (.csv)
                 </button>
-                <button
-                  type="button"
-                  onClick={handleExportExcel}
-                  style={{
-                    padding: '7px 8px',
-                    borderRadius: 9,
-                    border: '1px solid rgba(34, 211, 238, 0.35)',
-                    background: 'rgba(6, 182, 212, 0.14)',
-                    color: '#cffafe',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 4,
-                    cursor: 'pointer'
-                  }}
-                >
-                  <Download size={13} /> Exportar Excel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (window.confirm('Restaurar os 8 produtos iniciais da loja?')) {
-                      setProducts(seed);
-                      say('Catálogo inicial restaurado.');
-                    }
-                  }}
-                  style={{
-                    padding: '7px 8px',
-                    borderRadius: 9,
-                    border: '1px solid rgba(251, 191, 36, 0.35)',
-                    background: 'rgba(245, 158, 11, 0.12)',
-                    color: '#fde68a',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 4,
-                    cursor: 'pointer'
-                  }}
-                >
-                  <RotateCcw size={13} /> Padrão
+                <input
+                  ref={excelInputRef}
+                  type="file"
+                  accept=".csv,text/csv"
+                  onChange={handleImportExcelFile}
+                  style={{ display: 'none' }}
+                />
+                <button type="button" className="primary small" onClick={() => setEditing({})}>
+                  <Plus size={16} /> Novo produto
                 </button>
               </div>
             </div>
 
-            {/* SEÇÃO: GESTÃO DOS 3 SLIDES */}
-            {adminSection === 'slides' && (
-              <div
-                style={{
-                  background: 'rgba(24, 17, 46, 0.9)',
-                  border: '1px solid rgba(139, 92, 246, 0.3)',
-                  borderRadius: 16,
-                  padding: 'clamp(12px, 2.5vw, 18px)',
-                  marginBottom: 18
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14, color: '#fff' }}>
-                    <SlidersHorizontal size={16} color="#22d3ee" />
-                    <span>Banners do Slide Principal (3 slides automáticos)</span>
-                  </div>
-                  <button
-                    type="button"
-                    className="text-btn"
-                    style={{ fontSize: 12, color: '#67e8f9' }}
-                    onClick={() => {
-                      setSlides(DEFAULT_SLIDES);
-                      say('Slides restaurados para o padrão.');
-                    }}
-                  >
-                    Restaurar padrão
-                  </button>
-                </div>
-
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))',
-                    gap: 12
-                  }}
-                >
-                  {slides.map((s, idx) => (
-                    <div
-                      key={s.id}
-                      style={{
-                        border: '1px solid rgba(139, 92, 246, 0.28)',
-                        borderRadius: 12,
-                        overflow: 'hidden',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        background: 'rgba(13, 10, 26, 0.85)'
-                      }}
-                    >
-                      <div
-                        style={{
-                          height: 98,
-                          padding: 12,
-                          color: '#fff',
-                          backgroundColor: s.bgColor || '#4c125d',
-                          backgroundImage: s.image
-                            ? `linear-gradient(90deg, rgba(24,9,34,0.82), rgba(24,9,34,0.35)), url(${s.image})`
-                            : undefined,
-                          backgroundSize: 'cover',
-                          backgroundPosition: 'center',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          justifyContent: 'space-between'
-                        }}
-                      >
-                        <small style={{ fontSize: 10, fontWeight: 800, opacity: 0.9 }}>
-                          SLIDE {idx + 1} • {s.targetCategory}
-                        </small>
-                        <b style={{ fontSize: 14, lineHeight: 1.2 }}>{s.title}</b>
-                      </div>
-                      <div style={{ padding: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                        <small style={{ color: '#c4b8e6', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {s.subtitle}
-                        </small>
-                        <button
-                          type="button"
-                          onClick={() => setEditingSlide(s)}
-                          style={{
-                            padding: '5px 10px',
-                            borderRadius: 8,
-                            border: '1px solid rgba(34,211,238,0.4)',
-                            background: 'rgba(34,211,238,0.12)',
-                            color: '#67e8f9',
-                            fontSize: 12,
-                            fontWeight: 700,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            cursor: 'pointer',
-                            flexShrink: 0
-                          }}
-                        >
-                          <Pencil size={12} /> Editar
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* SEÇÃO: VENDAS, PAGAMENTOS E TOTAIS */}
             {adminSection === 'overview' && (
               <>
+                {/* RESUMO DE VENDAS E VALOR TOTAL DO ESTOQUE */}
+                <div className="stats" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))' }}>
+                  <div>
+                    <TrendingUp size={18} />
+                    <small>Faturamento no período</small>
+                    <b>{money(dashboardStats.revenue)}</b>
+                  </div>
+                  <div>
+                    <DollarSign size={18} />
+                    <small>Valor total do estoque ({inventoryTotals.totalStockUnits} un.)</small>
+                    <b>{money(inventoryTotals.totalStockValue)}</b>
+                  </div>
+                  <div>
+                    <QrCode size={18} />
+                    <small>Vendas via Pix</small>
+                    <b>{money(dashboardStats.pixTotal)}</b>
+                  </div>
+                  <div>
+                    <CreditCard size={18} />
+                    <small>Cartão na loja</small>
+                    <b>{money(dashboardStats.cardTotal)}</b>
+                  </div>
+                  <div>
+                    <ShoppingBag size={18} />
+                    <small>Pedidos no período</small>
+                    <b>{dashboardStats.count} (Ticket: {money(dashboardStats.avgTicket)})</b>
+                  </div>
+                </div>
+
+                {/* FILTRO DE VENDAS POR DIA, MÊS, ANO E STATUS */}
                 <div
                   style={{
-                    background: 'rgba(24, 17, 46, 0.9)',
-                    border: '1px solid rgba(139, 92, 246, 0.3)',
-                    borderRadius: 16,
-                    padding: 'clamp(12px, 2.5vw, 18px)',
+                    background: '#fff',
+                    border: '1px solid #ece4f0',
+                    borderRadius: 12,
+                    padding: 14,
+                    marginTop: 18,
                     marginBottom: 18,
                     display: 'flex',
-                    flexDirection: 'column',
-                    gap: 12
+                    flexWrap: 'wrap',
+                    gap: 10,
+                    alignItems: 'center',
+                    justifyContent: 'space-between'
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14, color: '#fff' }}>
-                      <Filter size={16} color="#22d3ee" />
-                      <span>Consulta de Vendas e Pagamentos</span>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {[
-                        { id: 'all', label: 'Todos' },
-                        { id: 'day', label: 'Por Dia' },
-                        { id: 'month', label: 'Por Mês' },
-                        { id: 'year', label: 'Por Ano' }
-                      ].map(tab => (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          onClick={() => setPeriodMode(tab.id)}
-                          style={{
-                            padding: '6px 12px',
-                            borderRadius: 8,
-                            border: periodMode === tab.id ? '1px solid #22d3ee' : '1px solid rgba(255,255,255,0.14)',
-                            background: periodMode === tab.id ? '#7c3aed' : 'rgba(255,255,255,0.05)',
-                            color: '#fff',
-                            fontWeight: 600,
-                            fontSize: 12,
-                            cursor: 'pointer'
-                          }}
-                        >
-                          {tab.label}
-                        </button>
-                      ))}
-                    </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <Filter size={16} color="#65157d" />
+                    <strong style={{ fontSize: 13 }}>Filtrar pedidos:</strong>
+                    {[
+                      { id: 'all', label: 'Todo período' },
+                      { id: 'day', label: 'Por Dia' },
+                      { id: 'month', label: 'Por Mês' },
+                      { id: 'year', label: 'Por Ano' }
+                    ].map(tab => (
+                      <button
+                        type="button"
+                        key={tab.id}
+                        className={periodMode === tab.id ? 'chip active' : 'chip'}
+                        onClick={() => setPeriodMode(tab.id)}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                    {periodMode !== 'all' && <Calendar size={16} color="#22d3ee" />}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     {periodMode === 'day' && (
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
-                        Dia:
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+                        <Calendar size={15} />
                         <input
                           type="date"
                           value={filterDay}
                           onChange={e => setFilterDay(e.target.value)}
-                          style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #555', background: '#120d22', color: '#fff' }}
+                          style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #ccc' }}
                         />
                       </label>
                     )}
 
                     {periodMode === 'month' && (
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
-                        Mês:
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+                        <Calendar size={15} />
                         <input
                           type="month"
                           value={filterMonth}
                           onChange={e => setFilterMonth(e.target.value)}
-                          style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #555', background: '#120d22', color: '#fff' }}
+                          style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #ccc' }}
                         />
                       </label>
                     )}
 
                     {periodMode === 'year' && (
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
-                        Ano:
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+                        <Calendar size={15} />
                         <input
                           type="number"
                           min="2020"
                           max="2099"
                           value={filterYear}
                           onChange={e => setFilterYear(e.target.value)}
-                          style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #555', background: '#120d22', color: '#fff', width: 100 }}
+                          style={{ width: 92, padding: '6px 10px', borderRadius: 8, border: '1px solid #ccc' }}
                         />
                       </label>
                     )}
 
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, marginLeft: 'auto' }}>
-                      Status:
-                      <select
-                        value={orderStatusFilter}
-                        onChange={e => setOrderStatusFilter(e.target.value)}
-                        style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #4c3b7a', background: '#120d22', color: '#fff', fontSize: 12 }}
-                      >
-                        <option value="todos">Todos os status</option>
-                        <option value="Aguardando Pix">Aguardando Pix</option>
-                        <option value="Pix Pago - Separado">Pix Pago - Separado</option>
-                        <option value="Separado (Pagar na loja)">Separado (Pagar na loja)</option>
-                        <option value="Pago na Loja - Concluído">Pago na Loja - Concluído</option>
-                        <option value="Cancelado">Cancelado</option>
-                      </select>
-                    </label>
-                  </div>
-
-                  <div className="stats">
-                    <div style={{ background: 'rgba(13, 10, 26, 0.8)', border: '1px solid rgba(34,211,238,0.2)', color: '#fff' }}>
-                      <TrendingUp color="#22d3ee" />
-                      <small style={{ color: '#b7aad9' }}>Faturamento (período)</small>
-                      <b>{money(dashboardStats.revenue)}</b>
-                    </div>
-                    <div style={{ background: 'rgba(13, 10, 26, 0.8)', border: '1px solid rgba(139,92,246,0.25)', color: '#fff' }}>
-                      <ShoppingBag color="#a78bfa" />
-                      <small style={{ color: '#b7aad9' }}>Pagamentos / Pedidos</small>
-                      <b>{dashboardStats.count}</b>
-                    </div>
-                    <div style={{ background: 'rgba(13, 10, 26, 0.8)', border: '1px solid rgba(34,211,238,0.2)', color: '#fff' }}>
-                      <QrCode color="#22d3ee" />
-                      <small style={{ color: '#b7aad9' }}>Total em Pix</small>
-                      <b>{money(dashboardStats.pixTotal)}</b>
-                    </div>
-                    <div style={{ background: 'rgba(13, 10, 26, 0.8)', border: '1px solid rgba(139,92,246,0.25)', color: '#fff' }}>
-                      <CreditCard color="#a78bfa" />
-                      <small style={{ color: '#b7aad9' }}>Cartão na loja</small>
-                      <b>{money(dashboardStats.cardTotal)}</b>
-                    </div>
-                    <div style={{ background: 'rgba(13, 10, 26, 0.8)', border: '1px solid rgba(139,92,246,0.25)', color: '#fff' }}>
-                      <CheckCircle2 color="#34d399" />
-                      <small style={{ color: '#b7aad9' }}>Ticket médio</small>
-                      <b>{money(dashboardStats.avgTicket)}</b>
-                    </div>
-                    <div style={{ background: 'rgba(13, 10, 26, 0.8)', border: '1px solid rgba(139,92,246,0.25)', color: '#fff' }}>
-                      <Package color="#fbbf24" />
-                      <small style={{ color: '#b7aad9' }}>Itens em estoque</small>
-                      <b>{inventoryTotals.totalStockUnits} un.</b>
-                    </div>
-                    <div style={{ background: 'rgba(13, 10, 26, 0.8)', border: '1px solid rgba(34,211,238,0.35)', color: '#fff' }}>
-                      <DollarSign color="#22d3ee" />
-                      <small style={{ color: '#b7aad9' }}>Valor total em produtos</small>
-                      <b>{money(inventoryTotals.totalStockValue)}</b>
-                    </div>
+                    <select
+                      value={orderStatusFilter}
+                      onChange={e => setOrderStatusFilter(e.target.value)}
+                      style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #ccc', fontSize: 13 }}
+                    >
+                      <option value="todos">Todos os status</option>
+                      <option value="Aguardando pagamento Pix">Aguardando pagamento Pix</option>
+                      <option value="Separado na loja (Cartão)">Separado na loja (Cartão)</option>
+                      <option value="Pagamento aprovado">Pagamento aprovado</option>
+                      <option value="Enviado">Enviado</option>
+                      <option value="Entregue">Entregue</option>
+                      <option value="Cancelado">Cancelado</option>
+                    </select>
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
-                  <h3 className="orders-title" style={{ margin: 0, color: '#fff' }}>Pagamentos e Pedidos ({filteredOrders.length})</h3>
-                </div>
-
-                {!filteredOrders.length && (
-                  <p className="muted" style={{ marginBottom: 20, color: '#b7aad9' }}>
-                    Nenhum pagamento ou pedido encontrado para o filtro selecionado.
-                  </p>
-                )}
-
+                {/* HISTÓRICO DE VENDAS E EDIÇÃO DE PAGAMENTOS */}
+                <h3 className="orders-title">
+                  Pedidos no período ({filteredOrders.length})
+                </h3>
                 {filteredOrders.map(o => (
-                  <div
-                    className="order"
-                    key={o.id}
-                    style={{
-                      flexDirection: 'column',
-                      alignItems: 'flex-start',
-                      gap: 8,
-                      background: 'rgba(24, 17, 46, 0.88)',
-                      border: '1px solid rgba(139, 92, 246, 0.25)',
-                      color: '#f3efff'
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', flexWrap: 'wrap', gap: 8 }}>
-                      <div>
-                        <b>#{o.id}</b> — <span>{o.customer?.name || 'Cliente'}</span>{' '}
-                        {o.customer?.phone && <small style={{ color: '#b7aad9' }}>({o.customer.phone})</small>}
-                        <div style={{ fontSize: 12, color: '#a396c7' }}>
-                          Data: {o.date}
-                        </div>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <b style={{ fontSize: 15, color: '#67e8f9' }}>{money(o.total)}</b>
-
-                        <select
-                          value={o.status}
-                          onChange={e => updateOrderStatus(o.id, e.target.value)}
-                          style={{ padding: '5px 8px', borderRadius: 6, border: '1px solid #4c3b7a', background: '#120c24', color: '#fff', fontWeight: 600, fontSize: 12 }}
-                        >
-                          <option value="Aguardando Pix">Aguardando Pix</option>
-                          <option value="Pix Pago - Separado">Pix Pago - Separado</option>
-                          <option value="Separado (Pagar na loja)">Separado (Pagar na loja)</option>
-                          <option value="Pago na Loja - Concluído">Pago na Loja - Concluído</option>
-                          <option value="Cancelado">Cancelado</option>
-                        </select>
-
-                        <button
-                          type="button"
-                          onClick={() => setEditingPayment(o)}
-                          title="Editar pagamento"
-                          style={{
-                            padding: '5px 9px',
-                            borderRadius: 6,
-                            border: '1px solid rgba(34,211,238,0.4)',
-                            background: 'rgba(34,211,238,0.12)',
-                            color: '#67e8f9',
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            fontSize: 12,
-                            fontWeight: 600
-                          }}
-                        >
-                          <Pencil size={13} /> Editar
-                        </button>
-
-                        <button
-                          type="button"
-                          className="danger"
-                          onClick={() => handleDeletePayment(o)}
-                          title="Excluir pagamento"
-                          style={{
-                            padding: '5px 9px',
-                            borderRadius: 6,
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            fontSize: 12,
-                            fontWeight: 600
-                          }}
-                        >
-                          <Trash2 size={13} /> Excluir
-                        </button>
-                      </div>
+                  <div className="order" key={o.id} style={{ flexWrap: 'wrap', gap: 10 }}>
+                    <div style={{ flex: '1 1 240px', minWidth: 0 }}>
+                      <strong>#{o.id} - {o.customer?.name || 'Cliente'}</strong>
+                      <small style={{ display: 'block', color: '#666' }}>
+                        {o.date} • {(o.items || []).map(i => `${i.qty}x ${i.name}`).join(', ')}
+                      </small>
+                      <small style={{ color: '#4c125d', fontWeight: 600 }}>
+                        Pagamento: {o.paymentMethod === 'pix' ? 'Pix' : 'Cartão na loja'} • {o.status}
+                      </small>
                     </div>
-
-                    <small style={{ color: '#c4b8e6' }}>
-                      Pagamento: <b>{o.paymentMethod === 'pix' ? 'Pix' : 'Cartão na loja'}</b> • Itens:{' '}
-                      {(o.items || []).map(i => `${i.qty}x ${i.name} (${i.color}/${i.size})`).join(', ')}
-                      {o.note ? ` • Obs: ${o.note}` : ''}
-                    </small>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <select
+                        value={o.status}
+                        onChange={e => handleUpdateOrderStatus(o.id, e.target.value)}
+                      >
+                        <option>Aguardando pagamento Pix</option>
+                        <option>Separado na loja (Cartão)</option>
+                        <option>Pagamento aprovado</option>
+                        <option>Enviado</option>
+                        <option>Entregue</option>
+                        <option>Cancelado</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => setEditingPayment(o)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          padding: '6px 10px',
+                          borderRadius: 8,
+                          border: '1px solid #d4c4df',
+                          background: '#f8f3fc',
+                          color: '#4c125d',
+                          cursor: 'pointer',
+                          fontSize: 12,
+                          fontWeight: 600
+                        }}
+                      >
+                        <Pencil size={13} /> Editar pagamento
+                      </button>
+                      <button
+                        type="button"
+                        className="danger"
+                        onClick={() => handleDeleteOrder(o.id)}
+                        title="Excluir pedido/pagamento"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          padding: '6px 10px',
+                          borderRadius: 8,
+                          cursor: 'pointer',
+                          fontSize: 12
+                        }}
+                      >
+                        <Trash2 size={13} /> Excluir
+                      </button>
+                      <b>{money(o.total)}</b>
+                    </div>
                   </div>
                 ))}
+                {!filteredOrders.length && <p className="empty">Nenhum pedido encontrado nesse filtro.</p>}
+
+                {/* REGISTRO DE PEDIDOS EXCLUÍDOS */}
+                {deletedOrders.length > 0 && (
+                  <div style={{ marginTop: 24 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                      <h3 className="orders-title" style={{ margin: 0, color: '#991b1b' }}>
+                        Pedidos excluídos ({deletedOrders.length})
+                      </h3>
+                      <button
+                        type="button"
+                        className="chip"
+                        onClick={() => {
+                          setDeletedOrders([]);
+                          say('Histórico de pedidos excluídos limpo.');
+                        }}
+                      >
+                        Limpar registro
+                      </button>
+                    </div>
+                    {deletedOrders.map(d => (
+                      <div
+                        className="order"
+                        key={`del-${d.id}-${d.deletedAt}`}
+                        style={{ background: '#fef2f2', borderColor: '#fecaca', flexWrap: 'wrap', gap: 10 }}
+                      >
+                        <div>
+                          <strong style={{ color: '#991b1b' }}>
+                            Pedido #{d.id} excluído — {d.customer?.name || 'Cliente'}
+                          </strong>
+                          <small style={{ display: 'block', color: '#7f1d1d' }}>
+                            Criado em {d.date} • Excluído em {d.deletedAt} •{' '}
+                            {(d.items || []).map(i => `${i.qty}x ${i.name}`).join(', ')}
+                          </small>
+                        </div>
+                        <b style={{ color: '#991b1b' }}>{money(d.total)}</b>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </>
             )}
 
-            {/* SEÇÃO: PRODUTOS CADASTRADOS */}
-            {(adminSection === 'overview' || adminSection === 'products') && (
+            {adminSection === 'products' && (
               <>
-                <div className="table-head" style={{ flexWrap: 'wrap', gap: 10, color: '#fff', marginBottom: 10 }}>
-                  <h3>Produtos cadastrados</h3>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', flex: '1 1 240px', justifyContent: 'flex-end' }}>
-                    <input
-                      type="text"
-                      placeholder="Buscar produto no estoque..."
-                      value={adminProductSearch}
-                      onChange={e => setAdminProductSearch(e.target.value)}
-                      style={{
-                        padding: '7px 12px',
-                        borderRadius: 9,
-                        border: '1px solid rgba(139, 92, 246, 0.35)',
-                        background: 'rgba(13, 10, 26, 0.85)',
-                        color: '#fff',
-                        fontSize: 12,
-                        minWidth: 190
-                      }}
-                    />
-                    <span style={{ color: '#c4b8e6', fontSize: 12 }}>
-                      {filteredAdminProducts.length}/{products.length} produtos • Total: <b style={{ color: '#67e8f9' }}>{money(inventoryTotals.totalStockValue)}</b>
-                    </span>
+                <div className="table-head" style={{ flexWrap: 'wrap', gap: 10 }}>
+                  <div>
+                    <h3 style={{ margin: 0 }}>Produtos cadastrados ({filteredAdminProducts.length})</h3>
+                    <small className="muted">
+                      Valor total em estoque: <b>{money(inventoryTotals.totalStockValue)}</b> ({inventoryTotals.totalStockUnits} peças)
+                    </small>
                   </div>
+                  <input
+                    value={adminProductSearch}
+                    onChange={e => setAdminProductSearch(e.target.value)}
+                    placeholder="Buscar produto no painel..."
+                    style={{
+                      padding: '8px 12px',
+                      borderRadius: 10,
+                      border: '1px solid #ddd',
+                      minWidth: 220,
+                      fontSize: 13
+                    }}
+                  />
                 </div>
                 <div className="admin-list">
                   {filteredAdminProducts.map(p => (
-                    <div
-                      className="admin-row"
-                      key={p.id}
-                      style={{
-                        background: 'rgba(24, 17, 46, 0.88)',
-                        border: '1px solid rgba(139, 92, 246, 0.25)',
-                        color: '#f3efff'
-                      }}
-                    >
-                      <span className="row-emoji" style={{ width: 44, height: 44, borderRadius: 8, overflow: 'hidden', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <div className="admin-row" key={p.id} style={{ flexWrap: 'wrap', gap: 10 }}>
+                      <span className="row-emoji" style={{ width: 42, height: 42, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderRadius: 8 }}>
                         <ProductVisual item={p} />
                       </span>
-                      <div className="row-name">
-                        <b>{p.name}</b>
-                        <small style={{ color: '#b7aad9' }}>
-                          {p.category} • Foto: {p.photoSize || '800x600'} ({p.fitMode === 'contain' ? 'Inteira' : 'Preencher'}) • Estoque: {p.stock} un. • Subtotal: <b>{money(Number(p.price || 0) * Number(p.stock || 0))}</b>
+                      <div className="row-name" style={{ flex: '1 1 180px', minWidth: 0 }}>
+                        <strong>{p.name}</strong>
+                        <small>
+                          {p.category} • {p.stock} un. • Total: <b>{money(Number(p.price || 0) * Number(p.stock || 0))}</b> • Foto: {PHOTO_SIZE_PRESETS[p.photoSize] ? p.photoSize : '800x600'} ({p.fitMode === 'contain' ? 'inteira' : 'preencher'})
                         </small>
                       </div>
-                      <b style={{ color: '#67e8f9' }}>{money(p.price)}</b>
-                      <button onClick={() => setEditing(p)} style={{ background: 'rgba(124,58,237,0.22)', color: '#ede9fe', border: '1px solid rgba(167,139,250,0.35)' }}>Editar</button>
-                      <button className="danger" onClick={() => setProducts(ps => ps.filter(x => x.id !== p.id))}>Excluir</button>
+                      <b>{money(p.price)}</b>
+                      <button type="button" onClick={() => setEditing(p)}>Editar</button>
+                      <button type="button" className="danger" onClick={() => setProducts(products.filter(x => x.id !== p.id))}>Excluir</button>
+                    </div>
+                  ))}
+                  {!filteredAdminProducts.length && (
+                    <p className="empty">Nenhum produto encontrado.</p>
+                  )}
+                </div>
+              </>
+            )}
+
+            {adminSection === 'slides' && (
+              <>
+                <div className="table-head">
+                  <h3>Carrossel da vitrine (3 slides)</h3>
+                  <span>Clique em editar para alterar texto, fundo ou imagem de cada slide</span>
+                </div>
+                <div className="admin-list">
+                  {slides.map((s, idx) => (
+                    <div className="admin-row" key={s.id} style={{ flexWrap: 'wrap', gap: 10 }}>
+                      <span
+                        className="row-emoji"
+                        style={{
+                          width: 54,
+                          height: 40,
+                          borderRadius: 8,
+                          backgroundColor: s.bgColor || '#4c125d',
+                          backgroundImage: s.image ? `url(${s.image})` : undefined,
+                          backgroundSize: 'cover',
+                          backgroundPosition: 'center',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          color: '#fff'
+                        }}
+                      >
+                        {!s.image && (s.emoji || '🛍️')}
+                      </span>
+                      <div className="row-name" style={{ flex: '1 1 200px', minWidth: 0 }}>
+                        <strong>Slide {idx + 1}: {s.title}</strong>
+                        <small>{s.eyebrow} • Botão: "{s.buttonText}" ({s.onlyOffers ? 'Só Ofertas' : s.targetCategory})</small>
+                      </div>
+                      <button type="button" onClick={() => setEditingSlide(s)}>Editar slide</button>
                     </div>
                   ))}
                 </div>
               </>
             )}
           </section>
-        </main>
-      )}
-
-      {/* MODAL DE EDIÇÃO DE SLIDE NO ADMIN */}
-      {editingSlide && (
-        <div className="modal-bg" onClick={() => setEditingSlide(null)} style={{ padding: 12, zIndex: 85 }}>
-          <form
-            className="modal form"
-            onSubmit={handleSaveSlide}
-            onClick={e => e.stopPropagation()}
-            style={{ width: 'min(100%, 520px)', maxHeight: '92dvh', overflowY: 'auto' }}
-          >
-            <button type="button" className="close" onClick={() => setEditingSlide(null)}><X /></button>
-            <h2>Editar Slide {editingSlide.id} de 3</h2>
-
-            <div style={{ display: 'flex', gap: 6, marginBottom: 4 }}>
-              {slides.map((s, idx) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setEditingSlide(s)}
-                  style={{
-                    padding: '5px 12px',
-                    borderRadius: 8,
-                    border: '1px solid #ccc',
-                    background: editingSlide.id === s.id ? '#6a1b9a' : '#f7f5fa',
-                    color: editingSlide.id === s.id ? '#fff' : '#222',
-                    fontWeight: 700,
-                    fontSize: 12,
-                    cursor: 'pointer'
-                  }}
-                >
-                  Slide {idx + 1}
-                </button>
-              ))}
-            </div>
-
-            <label>
-              Imagem de fundo do banner (padrão 1200×420)
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
-                {slidePreviewImg && (
-                  <div style={{ position: 'relative', width: '100%', height: 110, borderRadius: 10, overflow: 'hidden', border: '1px solid #ddd' }}>
-                    <img src={slidePreviewImg} alt="Preview Slide" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                    <button
-                      type="button"
-                      onClick={() => setSlidePreviewImg('')}
-                      style={{
-                        position: 'absolute',
-                        top: 6,
-                        right: 6,
-                        background: 'rgba(0,0,0,0.7)',
-                        color: '#fff',
-                        borderRadius: 6,
-                        padding: '4px 8px',
-                        fontSize: 11
-                      }}
-                    >
-                      Remover imagem
-                    </button>
-                  </div>
-                )}
-                <input type="file" accept="image/*" onChange={handleSlideImageUpload} />
-              </div>
-            </label>
-
-            <div className="two">
-              <label>
-                Selo superior
-                <input name="eyebrow" defaultValue={editingSlide.eyebrow || ''} placeholder="Ex: NOVIDADES E OFERTAS" />
-              </label>
-              <label>
-                Cor de fundo (se sem foto)
-                <input name="bgColor" type="color" defaultValue={editingSlide.bgColor || '#4c125d'} style={{ height: 42, padding: 4 }} />
-              </label>
-            </div>
-
-            <label>
-              Título principal
-              <input name="title" required defaultValue={editingSlide.title || ''} />
-            </label>
-
-            <label>
-              Subtítulo
-              <input name="subtitle" defaultValue={editingSlide.subtitle || ''} />
-            </label>
-
-            <div className="two">
-              <label>
-                Texto do botão
-                <input name="buttonText" defaultValue={editingSlide.buttonText || 'Explorar produtos'} />
-              </label>
-              <label>
-                Emoji destaque (se sem foto)
-                <input name="emoji" defaultValue={editingSlide.emoji || '🛍️'} />
-              </label>
-            </div>
-
-            <label>
-              Categoria ao clicar no botão
-              <select name="targetCategory" defaultValue={editingSlide.targetCategory || 'Todos'}>
-                {categories.map(c => <option key={c} value={c}>{c}</option>)}
-              </select>
-            </label>
-
-            <label className="check">
-              <input type="checkbox" name="onlyOffers" defaultChecked={Boolean(editingSlide.onlyOffers)} />
-              Filtrar apenas produtos em oferta ao clicar
-            </label>
-
-            <button type="submit" className="primary">Salvar slide</button>
-          </form>
         </div>
       )}
 
-      {/* MODAL DE EDIÇÃO DE PAGAMENTO / PEDIDO */}
+      {/* MODAL EDITAR SLIDE DO CARROSSEL */}
+      {editingSlide && (
+        <div className="modal-bg" onClick={() => setEditingSlide(null)}>
+          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 500, width: '94vw' }}>
+            <button type="button" className="close" onClick={() => setEditingSlide(null)}><X /></button>
+            <h2>Editar Slide {editingSlide.id}</h2>
+            <form className="form" onSubmit={handleSaveSlide}>
+              <label>
+                Etiqueta superior
+                <input name="eyebrow" required defaultValue={editingSlide.eyebrow} />
+              </label>
+              <label>
+                Título principal
+                <input name="title" required defaultValue={editingSlide.title} />
+              </label>
+              <label>
+                Subtítulo
+                <input name="subtitle" required defaultValue={editingSlide.subtitle} />
+              </label>
+              <div className="two">
+                <label>
+                  Texto do botão
+                  <input name="buttonText" required defaultValue={editingSlide.buttonText} />
+                </label>
+                <label>
+                  Emoji destaque
+                  <input name="emoji" defaultValue={editingSlide.emoji} />
+                </label>
+              </div>
+              <div className="two">
+                <label>
+                  Categoria ao clicar
+                  <select name="targetCategory" defaultValue={editingSlide.targetCategory}>
+                    {categories.map(c => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </label>
+                <label>
+                  Cor de fundo
+                  <input name="bgColor" type="color" defaultValue={editingSlide.bgColor || '#4c125d'} style={{ height: 42, padding: 4 }} />
+                </label>
+              </div>
+              <label className="check">
+                <input name="onlyOffers" type="checkbox" defaultChecked={editingSlide.onlyOffers} />
+                Filtrar apenas produtos em oferta ao clicar
+              </label>
+              <label>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <ImagePlus size={15} /> Imagem de fundo do slide (opcional)
+                </span>
+                <input type="file" accept="image/*" onChange={handleSlideImageUpload} />
+              </label>
+              {slidePreviewImg && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <img
+                    src={slidePreviewImg}
+                    alt="Prévia do slide"
+                    style={{ width: 120, height: 52, objectFit: 'cover', borderRadius: 8, border: '1px solid #ddd' }}
+                  />
+                  <button type="button" className="danger" onClick={() => setSlidePreviewImg('')} style={{ padding: '6px 10px', borderRadius: 8 }}>
+                    Remover foto
+                  </button>
+                </div>
+              )}
+              <button type="submit" className="primary">Salvar slide</button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL EDITAR PAGAMENTO NO ADMIN */}
       {editingPayment && (
-        <div className="modal-bg" onClick={() => setEditingPayment(null)} style={{ padding: 12 }}>
-          <form
-            className="modal form"
-            onSubmit={handleSavePaymentEdit}
-            onClick={e => e.stopPropagation()}
-            style={{ width: 'min(100%, 460px)', maxHeight: '92dvh', overflowY: 'auto' }}
-          >
+        <div className="modal-bg" onClick={() => setEditingPayment(null)}>
+          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 420 }}>
             <button type="button" className="close" onClick={() => setEditingPayment(null)}><X /></button>
             <h2>Editar Pagamento #{editingPayment.id}</h2>
-            <p className="muted" style={{ marginTop: -6 }}>
-              Cliente: <b>{editingPayment.customer?.name}</b>
-            </p>
-
-            <label>
-              Forma de pagamento
-              <select name="paymentMethod" defaultValue={editingPayment.paymentMethod || 'pix'}>
-                <option value="pix">Pix ({STORE_CONFIG.pixKey})</option>
-                <option value="card_store">Cartão (Pagar na loja)</option>
-              </select>
-            </label>
-
-            <div className="two">
+            <form className="form" onSubmit={handleSavePaymentEdit}>
               <label>
-                Valor (R$)
+                Forma de pagamento
+                <select name="paymentMethod" defaultValue={editingPayment.paymentMethod || 'pix'}>
+                  <option value="pix">Pix (Gerar QR / Copia e Cola)</option>
+                  <option value="card_store">Cartão na loja (Separar pedido)</option>
+                </select>
+              </label>
+              <label>
+                Valor total (R$)
                 <input
                   name="total"
                   type="number"
                   step="0.01"
                   required
-                  defaultValue={Number(editingPayment.total || 0).toFixed(2)}
+                  defaultValue={editingPayment.total}
                 />
               </label>
-
               <label>
-                Data do pagamento
-                <input
-                  name="isoDate"
-                  type="date"
-                  required
-                  defaultValue={extractOrderISODate(editingPayment)}
-                />
-              </label>
-            </div>
-
-            <label>
-              Status do pagamento / separação
-              <select name="status" defaultValue={editingPayment.status}>
-                <option value="Aguardando Pix">Aguardando Pix</option>
-                <option value="Pix Pago - Separado">Pix Pago - Separado</option>
-                <option value="Separado (Pagar na loja)">Separado (Pagar na loja)</option>
-                <option value="Pago na Loja - Concluído">Pago na Loja - Concluído</option>
-                <option value="Cancelado">Cancelado</option>
-              </select>
-            </label>
-
-            <label>
-              Observação (opcional)
-              <input
-                name="note"
-                placeholder="Ex: Pago metade no Pix e metade no cartão..."
-                defaultValue={editingPayment.note || ''}
-              />
-            </label>
-
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
-              <button type="submit" className="primary" style={{ flex: 1 }}>Salvar alterações</button>
-              <button
-                type="button"
-                className="danger"
-                onClick={() => {
-                  const target = editingPayment;
-                  setEditingPayment(null);
-                  handleDeletePayment(target);
-                }}
-                style={{ padding: '10px 14px', borderRadius: 10, cursor: 'pointer', fontWeight: 600 }}
-              >
-                Excluir pagamento
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* MODAL DE CADASTRO / EDIÇÃO DE PRODUTO COM TAMANHO E AJUSTES DA FOTO */}
-      {editing && (
-        <div className="modal-bg" style={{ padding: 12 }}>
-          <form className="modal form" onSubmit={saveProduct} style={{ width: 'min(100%, 560px)', maxHeight: '92dvh', overflowY: 'auto' }}>
-            <button type="button" className="close" onClick={() => setEditing(null)}><X /></button>
-            <h2>{editing.id ? 'Editar produto' : 'Novo produto'}</h2>
-
-            <div className="two">
-              <label>
-                Tamanho da foto (px)
-                <select value={editPhotoSize} onChange={e => setEditPhotoSize(e.target.value)}>
-                  {Object.entries(PHOTO_SIZE_PRESETS).map(([key, cfg]) => (
-                    <option key={key} value={key}>{cfg.label}</option>
-                  ))}
+                Status do pedido
+                <select name="status" defaultValue={editingPayment.status}>
+                  <option>Aguardando pagamento Pix</option>
+                  <option>Separado na loja (Cartão)</option>
+                  <option>Pagamento aprovado</option>
+                  <option>Enviado</option>
+                  <option>Entregue</option>
+                  <option>Cancelado</option>
                 </select>
               </label>
-
-              <label>
-                Ajuste de enquadramento
-                <select value={editFitMode} onChange={e => setEditFitMode(e.target.value)}>
-                  <option value="cover">Preencher quadro (Cover)</option>
-                  <option value="contain">Imagem inteira (Contain)</option>
-                </select>
-              </label>
-            </div>
-
-            <label>
-              Foto e ajustes visuais ({currentPreset.width}×{currentPreset.height})
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14, marginTop: 8 }}>
-                <div
-                  style={{
-                    width: 120,
-                    height: 120,
-                    borderRadius: 12,
-                    border: '1px dashed #9d7bb0',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    overflow: 'hidden',
-                    background: '#f7f5fa',
-                    flexShrink: 0
-                  }}
-                >
-                  {previewImg ? (
-                    <img src={previewImg} alt="Preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  ) : (
-                    <ImagePlus size={26} color="#888" />
-                  )}
-                </div>
-
-                <div style={{ flex: 1, minWidth: 210, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <input type="file" accept="image/*" onChange={handleImageUpload} />
-
-                  {rawUploadedImg && (
-                    <>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          onClick={() => setEditFitMode('cover')}
-                          style={{
-                            padding: '5px 10px',
-                            borderRadius: 6,
-                            border: '1px solid #ccc',
-                            background: editFitMode === 'cover' ? '#6a1b9a' : '#fff',
-                            color: editFitMode === 'cover' ? '#fff' : '#222',
-                            fontSize: 12,
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4
-                          }}
-                        >
-                          <Crop size={13} /> Preencher
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEditFitMode('contain')}
-                          style={{
-                            padding: '5px 10px',
-                            borderRadius: 6,
-                            border: '1px solid #ccc',
-                            background: editFitMode === 'contain' ? '#6a1b9a' : '#fff',
-                            color: editFitMode === 'contain' ? '#fff' : '#222',
-                            fontSize: 12,
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4
-                          }}
-                        >
-                          <Maximize2 size={13} /> Inteira
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => { setEditZoom(1); setEditOffsetX(0); setEditOffsetY(0); }}
-                          style={{
-                            padding: '5px 10px',
-                            borderRadius: 6,
-                            border: '1px solid #ccc',
-                            background: '#fff',
-                            color: '#333',
-                            fontSize: 12,
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4
-                          }}
-                        >
-                          <RefreshCw size={12} /> Centralizar
-                        </button>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <ZoomOut size={15} />
-                        <input
-                          type="range"
-                          min="1"
-                          max="2.5"
-                          step="0.1"
-                          value={editZoom}
-                          onChange={e => setEditZoom(Number(e.target.value))}
-                          style={{ flex: 1 }}
-                        />
-                        <ZoomIn size={15} />
-                        <small style={{ minWidth: 36, textAlign: 'right' }}>{editZoom.toFixed(1)}x</small>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <Move size={14} />
-                        <small style={{ minWidth: 42 }}>Eixo X</small>
-                        <input
-                          type="range"
-                          min="-100"
-                          max="100"
-                          step="5"
-                          value={editOffsetX}
-                          onChange={e => setEditOffsetX(Number(e.target.value))}
-                          style={{ flex: 1 }}
-                        />
-                        <small style={{ minWidth: 32, textAlign: 'right' }}>{editOffsetX}%</small>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <Move size={14} />
-                        <small style={{ minWidth: 42 }}>Eixo Y</small>
-                        <input
-                          type="range"
-                          min="-100"
-                          max="100"
-                          step="5"
-                          value={editOffsetY}
-                          onChange={e => setEditOffsetY(Number(e.target.value))}
-                          style={{ flex: 1 }}
-                        />
-                        <small style={{ minWidth: 32, textAlign: 'right' }}>{editOffsetY}%</small>
-                      </div>
-
-                      <button
-                        type="button"
-                        className="text-btn"
-                        onClick={() => { setPreviewImg(''); setRawUploadedImg(''); setEditZoom(1); setEditOffsetX(0); setEditOffsetY(0); }}
-                        style={{ alignSelf: 'flex-start', fontSize: 12, color: '#d32f2f', padding: 0 }}
-                      >
-                        Remover foto
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            </label>
-
-            <label>Nome<input name="name" required defaultValue={editing.name || ''} /></label>
-            <label>Categoria
-              <select name="category" defaultValue={editing.category || 'Moda masculina'}>
-                {categories.filter(x => x !== 'Todos').map(c => <option key={c}>{c}</option>)}
-              </select>
-            </label>
-            <div className="two">
-              <label>Preço<input name="price" type="number" step="0.01" required defaultValue={editing.price || ''} /></label>
-              <label>Preço anterior<input name="old" type="number" step="0.01" defaultValue={editing.old || ''} /></label>
-            </div>
-            <div className="two">
-              <label>Estoque<input name="stock" type="number" required defaultValue={editing.stock ?? 0} /></label>
-              <label>Emoji (se sem foto)<input name="emoji" defaultValue={editing.emoji || '🛍️'} /></label>
-            </div>
-            <label>Cores (separadas por vírgula)<input name="colors" defaultValue={(editing.colors || ['Único']).join(', ')} /></label>
-            <label>Tamanhos (separados por vírgula)<input name="sizes" defaultValue={(editing.sizes || ['Único']).join(', ')} /></label>
-            <label>Descrição<textarea name="description" defaultValue={editing.description || ''} /></label>
-            <label className="check"><input type="checkbox" name="offer" defaultChecked={editing.offer || false} /> Marcar como oferta</label>
-            <button className="primary">Salvar produto</button>
-          </form>
-        </div>
-      )}
-
-      {/* MODAL DETALHES DO PRODUTO COM CÁLCULO DO VALOR TOTAL */}
-      {selected && (
-        <div className="modal-bg" onClick={() => setSelected(null)} style={{ padding: 12 }}>
-          <div className="modal product-modal" onClick={e => e.stopPropagation()} style={{ width: 'min(100%, 480px)', maxHeight: '92dvh', overflowY: 'auto' }}>
-            <button className="close" onClick={() => setSelected(null)}><X /></button>
-            <div
-              className="detail-emoji"
-              style={{
-                position: 'relative',
-                width: '100%',
-                aspectRatio: '4 / 3',
-                borderRadius: 12,
-                overflow: 'hidden',
-                marginBottom: 12,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center'
-              }}
-            >
-              <ProductVisual item={selected} />
-              {selected.image && (
+              <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                <button type="submit" className="primary" style={{ flex: 1 }}>
+                  Salvar alterações
+                </button>
                 <button
                   type="button"
-                  onClick={() => openZoomModal(selected)}
-                  style={{
-                    position: 'absolute',
-                    bottom: 10,
-                    right: 10,
-                    background: 'rgba(17, 17, 24, 0.78)',
-                    color: '#fff',
-                    border: 'none',
-                    borderRadius: 8,
-                    padding: '6px 10px',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    fontSize: 12
-                  }}
+                  className="danger"
+                  onClick={() => handleDeleteOrder(editingPayment.id)}
+                  style={{ padding: '0 14px', borderRadius: 10 }}
                 >
-                  <ZoomIn size={14} /> Ampliar zoom
+                  Excluir
                 </button>
-              )}
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DETALHES DO PRODUTO COM SELEÇÃO DE QUANTIDADE E SOMA AUTOMÁTICA */}
+      {selected && (
+        <div className="modal-bg" onClick={() => setSelected(null)}>
+          <form
+            className="modal product-modal"
+            onClick={e => e.stopPropagation()}
+            onSubmit={e => {
+              e.preventDefault();
+              add(
+                selected,
+                e.currentTarget.color.value,
+                e.currentTarget.size.value,
+                selectedQty
+              );
+            }}
+          >
+            <button type="button" className="close" onClick={() => setSelected(null)}><X /></button>
+            <div className="detail-emoji" style={{ position: 'relative', overflow: 'hidden', borderRadius: 12, height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <ProductVisual item={selected} />
+              <button
+                type="button"
+                onClick={() => { setZoomItem(selected); setZoomLevel(1); }}
+                style={{
+                  position: 'absolute',
+                  right: 10,
+                  bottom: 10,
+                  background: 'rgba(255,255,255,0.92)',
+                  border: '1px solid #ddd',
+                  borderRadius: 8,
+                  padding: '6px 10px',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  fontSize: 12,
+                  fontWeight: 600
+                }}
+              >
+                <Maximize2 size={14} /> Ampliar foto
+              </button>
             </div>
             <small>{selected.category}</small>
             <h2>{selected.name}</h2>
             <p>{selected.description}</p>
-            <b className="price">{money(selected.price)} <small style={{ fontWeight: 500, color: '#666' }}>/ unidade</small></b>
-            <label>Cor<select id="color">{selected.colors.map(c => <option key={c}>{c}</option>)}</select></label>
-            <label>Tamanho<select id="size">{selected.sizes.map(s => <option key={s}>{s}</option>)}</select></label>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 8 }}>
+              <div className="price">{money(selected.price)} <small style={{ fontWeight: 400, color: '#666' }}>/ unidade</small></div>
+              <small style={{ color: selected.stock > 0 ? '#166534' : '#b91c1c', fontWeight: 600 }}>
+                {selected.stock > 0 ? `${selected.stock} disponíveis em estoque` : 'Sem estoque'}
+              </small>
+            </div>
+            <div className="two">
+              <label>Cor<select name="color">{selected.colors.map(c => <option key={c}>{c}</option>)}</select></label>
+              <label>Tamanho<select name="size">{selected.sizes.map(s => <option key={s}>{s}</option>)}</select></label>
+            </div>
 
-            {selected.stock > 0 && (
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                  background: '#f7f3f9',
-                  border: '1px solid #e5d8eb',
-                  borderRadius: 10,
-                  padding: '10px 12px',
-                  marginTop: 8
-                }}
-              >
-                <div>
-                  <small style={{ display: 'block', color: '#666', fontWeight: 700, fontSize: 11 }}>QUANTIDADE</small>
-                  <div className="stepper" style={{ marginTop: 4 }}>
-                    <button type="button" onClick={() => setSelectedQty(q => Math.max(1, q - 1))}><Minus size={13} /></button>
-                    <b>{selectedQty}</b>
-                    <button type="button" onClick={() => setSelectedQty(q => Math.min(selected.stock, q + 1))}><Plus size={13} /></button>
-                  </div>
-                </div>
-                <div style={{ textAlign: 'right' }}>
-                  <small style={{ display: 'block', color: '#666', fontWeight: 700, fontSize: 11 }}>VALOR TOTAL DO PRODUTO</small>
-                  <b style={{ fontSize: 18, color: '#65157d' }}>{money(Number(selected.price || 0) * selectedQty)}</b>
-                </div>
+            <div style={{ marginTop: 10, padding: '10px 12px', background: '#f8f5fb', borderRadius: 10, border: '1px solid #e7dff0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <div>
+                <strong style={{ fontSize: 13, display: 'block' }}>Quantidade</strong>
+                <small style={{ color: '#666' }}>Soma automática no botão</small>
               </div>
-            )}
+              <div className="stepper" style={{ margin: 0 }}>
+                <button
+                  type="button"
+                  onClick={() => setSelectedQty(q => Math.max(1, q - 1))}
+                  aria-label="Diminuir quantidade"
+                >
+                  <Minus size={14} />
+                </button>
+                <b style={{ minWidth: 24, textAlign: 'center' }}>{selectedQty}</b>
+                <button
+                  type="button"
+                  onClick={() => setSelectedQty(q => Math.min(Math.max(1, selected.stock || 1), q + 1))}
+                  aria-label="Aumentar quantidade"
+                >
+                  <Plus size={14} />
+                </button>
+              </div>
+            </div>
 
-            <p className="muted">Disponível: {selected.stock} unidades</p>
             <button
-              className="primary"
-              disabled={!selected.stock}
-              onClick={() => add(selected, { color: document.getElementById('color').value, size: document.getElementById('size').value }, selectedQty)}
+              type="submit"
+              className="primary full"
+              disabled={selected.stock <= 0}
             >
-              Adicionar à sacola • {money(Number(selected.price || 0) * selectedQty)}
+              {selected.stock > 0
+                ? `Adicionar ${selectedQty}x à sacola • ${money(selected.price * selectedQty)}`
+                : 'Produto esgotado'}
             </button>
-          </div>
+          </form>
         </div>
       )}
 
-      {/* MODAL DE ZOOM INTERATIVO DA FOTO */}
+      {/* MODAL ZOOM DE IMAGEM PARA O CLIENTE */}
       {zoomItem && (
-        <div className="modal-bg" onClick={() => setZoomItem(null)} style={{ padding: 12, zIndex: 90 }}>
+        <div
+          className="modal-bg"
+          style={{ zIndex: 90 }}
+          onClick={() => setZoomItem(null)}
+        >
           <div
             className="modal"
             onClick={e => e.stopPropagation()}
-            style={{ width: 'min(100%, 560px)', display: 'flex', flexDirection: 'column', gap: 12 }}
+            style={{ maxWidth: 680, width: '92vw', textAlign: 'center' }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <b style={{ fontSize: 15 }}>{zoomItem.name}</b>
-              <button type="button" onClick={() => setZoomItem(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
-                <X />
-              </button>
-            </div>
-
+            <button type="button" className="close" onClick={() => setZoomItem(null)}><X /></button>
+            <h3 style={{ marginBottom: 8 }}>{zoomItem.name}</h3>
             <div
               style={{
                 width: '100%',
-                height: 'min(58dvh, 420px)',
+                height: 360,
                 overflow: 'auto',
+                background: '#f6f6f9',
                 borderRadius: 12,
-                background: '#f2f2f7',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                border: '1px solid #e2e2ea'
+                border: '1px solid #e5e5ea'
               }}
             >
-              <img
-                src={zoomItem.image}
-                alt={zoomItem.name}
-                style={{
-                  transform: `scale(${zoomLevel})`,
-                  transformOrigin: 'center center',
-                  transition: 'transform 0.15s ease',
-                  maxWidth: '100%',
-                  maxHeight: '100%',
-                  objectFit: 'contain'
-                }}
-              />
+              {zoomItem.image ? (
+                <img
+                  src={zoomItem.image}
+                  alt={zoomItem.name}
+                  style={{
+                    maxWidth: 'none',
+                    width: `${zoomLevel * 100}%`,
+                    height: `${zoomLevel * 100}%`,
+                    objectFit: 'contain',
+                    transition: '0.2s'
+                  }}
+                />
+              ) : (
+                <span style={{ fontSize: `${zoomLevel * 110}px`, transition: '0.2s' }}>
+                  {zoomItem.emoji}
+                </span>
+              )}
             </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginTop: 14 }}>
               <button
                 type="button"
-                className="add-btn"
-                onClick={() => setZoomLevel(z => Math.max(1, Number((z - 0.25).toFixed(2))))}
+                className="chip"
+                onClick={() => setZoomLevel(z => Math.max(1, +(z - 0.35).toFixed(2)))}
               >
-                <ZoomOut size={16} /> Diminuir
+                <ZoomOut size={16} style={{ verticalAlign: 'middle', marginRight: 4 }} /> Diminuir
               </button>
-              <b style={{ fontSize: 13 }}>{Math.round(zoomLevel * 100)}%</b>
+              <span style={{ alignSelf: 'center', fontWeight: 700, fontSize: 13 }}>
+                {Math.round(zoomLevel * 100)}%
+              </span>
               <button
                 type="button"
-                className="add-btn"
-                onClick={() => setZoomLevel(z => Math.min(3, Number((z + 0.25).toFixed(2))))}
+                className="chip"
+                onClick={() => setZoomLevel(z => Math.min(2.75, +(z + 0.35).toFixed(2)))}
               >
-                <ZoomIn size={16} /> Ampliar
+                <ZoomIn size={16} style={{ verticalAlign: 'middle', marginRight: 4 }} /> Ampliar
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* MODAL PÓS-COMPRA / DETALHES DO PEDIDO 100% NO SITE */}
+      {/* MODAL CADASTRO / EDIÇÃO DE PRODUTO COM TAMANHO E POSIÇÃO DA FOTO */}
+      {editing && (
+        <div className="modal-bg" onClick={() => setEditing(null)}>
+          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 540, width: '94vw' }}>
+            <button type="button" className="close" onClick={() => setEditing(null)}><X /></button>
+            <h2>{editing.id ? 'Editar produto' : 'Novo produto'}</h2>
+            <form className="form" onSubmit={handleSaveProduct}>
+              <label>Nome<input name="name" required defaultValue={editing.name} /></label>
+              <div className="two">
+                <label>Categoria<select name="category" defaultValue={editing.category}>{categories.slice(1).map(c => <option key={c}>{c}</option>)}</select></label>
+                <label>Estoque<input name="stock" type="number" required defaultValue={editing.stock ?? 10} /></label>
+              </div>
+              <div className="two">
+                <label>Preço<input name="price" type="number" step="0.01" required defaultValue={editing.price} /></label>
+                <label>Preço anterior<input name="old" type="number" step="0.01" defaultValue={editing.old} /></label>
+              </div>
+              <div className="two">
+                <label>Cores (vírgula)<input name="colors" defaultValue={editing.colors?.join(', ') || 'Preto, Branco'} /></label>
+                <label>Tamanhos (vírgula)<input name="sizes" defaultValue={editing.sizes?.join(', ') || 'P, M, G'} /></label>
+              </div>
+              <label>Emoji (usado se não enviar foto)<input name="emoji" defaultValue={editing.emoji || '🛍️'} /></label>
+
+              <div
+                style={{
+                  border: '1px dashed #c8b6d6',
+                  borderRadius: 12,
+                  padding: 12,
+                  background: '#faf7fc'
+                }}
+              >
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600 }}>
+                  <ImagePlus size={18} />
+                  <span>{rawUploadedImg ? 'Trocar foto do produto' : 'Adicionar foto do produto'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleImageUpload}
+                    style={{ display: 'none' }}
+                  />
+                </label>
+
+                {rawUploadedImg && (
+                  <div style={{ marginTop: 10 }}>
+                    <div
+                      style={{
+                        width: '100%',
+                        height: 200,
+                        borderRadius: 10,
+                        overflow: 'hidden',
+                        border: '1px solid #ddd',
+                        background: '#f4f4f8',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center'
+                      }}
+                    >
+                      <img
+                        src={previewImg || rawUploadedImg}
+                        alt="Prévia ajustada"
+                        style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                      />
+                    </div>
+
+                    <div style={{ display: 'grid', gap: 10, marginTop: 10 }}>
+                      <div className="two">
+                        <label style={{ fontSize: 12 }}>
+                          Tamanho da foto
+                          <select
+                            value={editPhotoSize}
+                            onChange={e => setEditPhotoSize(e.target.value)}
+                          >
+                            {Object.entries(PHOTO_SIZE_PRESETS).map(([key, info]) => (
+                              <option key={key} value={key}>{info.label}</option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label style={{ fontSize: 12 }}>
+                          Enquadramento
+                          <select
+                            value={editFitMode}
+                            onChange={e => setEditFitMode(e.target.value)}
+                          >
+                            <option value="cover">Preencher quadro</option>
+                            <option value="contain">Foto inteira (sem corte)</option>
+                          </select>
+                        </label>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Crop size={15} />
+                        <span style={{ fontSize: 12, fontWeight: 600 }}>Zoom ({Math.round(editZoom * 100)}%):</span>
+                        <input
+                          type="range"
+                          min="0.6"
+                          max="2.2"
+                          step="0.05"
+                          value={editZoom}
+                          onChange={e => setEditZoom(Number(e.target.value))}
+                          style={{ flex: 1 }}
+                        />
+                      </div>
+
+                      <div className="two">
+                        <label style={{ fontSize: 12 }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <Move size={13} /> Posição Horizontal ({editOffsetX}%)
+                          </span>
+                          <input
+                            type="range"
+                            min="-100"
+                            max="100"
+                            step="5"
+                            value={editOffsetX}
+                            onChange={e => setEditOffsetX(Number(e.target.value))}
+                          />
+                        </label>
+
+                        <label style={{ fontSize: 12 }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <Move size={13} /> Posição Vertical ({editOffsetY}%)
+                          </span>
+                          <input
+                            type="range"
+                            min="-100"
+                            max="100"
+                            step="5"
+                            value={editOffsetY}
+                            onChange={e => setEditOffsetY(Number(e.target.value))}
+                          />
+                        </label>
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                        <button
+                          type="button"
+                          className="chip"
+                          onClick={() => {
+                            setEditZoom(1);
+                            setEditOffsetX(0);
+                            setEditOffsetY(0);
+                          }}
+                        >
+                          <RotateCcw size={13} style={{ marginRight: 4, verticalAlign: 'middle' }} /> Centralizar foto
+                        </button>
+                        <button
+                          type="button"
+                          className="danger"
+                          onClick={() => { setPreviewImg(''); setRawUploadedImg(''); }}
+                          style={{ padding: '6px 10px', borderRadius: 8 }}
+                        >
+                          Remover foto
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <label>Descrição<textarea name="description" rows="2" defaultValue={editing.description} /></label>
+              <label className="check"><input name="offer" type="checkbox" defaultChecked={editing.offer} /> Mostrar como oferta</label>
+              <button type="submit" className="primary">Salvar produto</button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL PIX / RESUMO DO PEDIDO APÓS FINALIZAR */}
       {activeOrderModal && (
-        <div className="modal-bg" onClick={() => setActiveOrderModal(null)} style={{ padding: 12 }}>
-          <div className="modal" onClick={e => e.stopPropagation()} style={{ width: 'min(100%, 440px)', maxHeight: '92dvh', overflowY: 'auto' }}>
-            <button className="close" onClick={() => setActiveOrderModal(null)}><X /></button>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#2e7d32', marginBottom: 6 }}>
-              <CheckCircle2 size={24} />
-              <h2 style={{ margin: 0 }}>Pedido #{activeOrderModal.id}</h2>
+        <div className="modal-bg" onClick={() => setActiveOrderModal(null)}>
+          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 440, textAlign: 'center' }}>
+            <button type="button" className="close" onClick={() => setActiveOrderModal(null)}><X /></button>
+            <div className="admin-mark" style={{ margin: '0 auto 10px' }}>
+              {activeOrderModal.paymentMethod === 'pix' ? <QrCode size={28} /> : <Store size={28} />}
             </div>
-
-            <div style={{ fontSize: 13, color: '#444', marginBottom: 10 }}>
-              Status atual: <b>{activeOrderModal.status}</b> • Total: <b>{money(activeOrderModal.total)}</b>
-            </div>
+            <h2>Pedido #{activeOrderModal.id} Confirmado!</h2>
 
             {activeOrderModal.paymentMethod === 'pix' ? (
               <>
-                <p style={{ fontSize: 13, color: '#444' }}>
-                  Pix gerado no site para a chave <b>{STORE_CONFIG.pixKey}</b>. Copie o código <b>Pix Copia e Cola</b> abaixo para pagar no aplicativo do seu banco.
+                <p style={{ fontSize: 14, color: '#555', marginBottom: 12 }}>
+                  Realize o pagamento de <b>{money(activeOrderModal.total)}</b> via Pix usando o QR Code ou Pix Copia e Cola abaixo:
                 </p>
-
-                <div style={{ background: '#f5f6fa', padding: 12, borderRadius: 10, border: '1px solid #e0e0e0', margin: '10px 0' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                    <small style={{ fontWeight: 700, color: '#555' }}>PIX COPIA E COLA</small>
-                    <b style={{ color: '#111' }}>{money(activeOrderModal.total)}</b>
-                  </div>
+                <div style={{ background: '#fff', padding: 12, borderRadius: 12, border: '1px solid #e5e5e5', display: 'inline-block', marginBottom: 12 }}>
+                  <img
+                    src={`https://api.qrserver.com/v1/create-qr-code/?size=210x210&data=${encodeURIComponent(activeOrderModal.pixPayload)}`}
+                    alt="QR Code Pix"
+                    width={210}
+                    height={210}
+                  />
+                </div>
+                <div style={{ textAlign: 'left', background: '#f7f3f8', padding: 10, borderRadius: 10, marginBottom: 12 }}>
+                  <small style={{ display: 'block', fontWeight: 700, marginBottom: 4 }}>Código Pix Copia e Cola:</small>
                   <textarea
                     readOnly
-                    value={activeOrderModal.pixCode}
                     rows={3}
-                    style={{ width: '100%', fontSize: 12, padding: 8, borderRadius: 6, border: '1px solid #ccc', resize: 'none', fontFamily: 'monospace' }}
+                    value={activeOrderModal.pixPayload}
+                    style={{ width: '100%', fontSize: 11, border: '1px solid #ddd', borderRadius: 6, padding: 6, resize: 'none' }}
                   />
-                  <button
-                    type="button"
-                    className="primary full"
-                    onClick={() => copyPixCode(activeOrderModal.pixCode)}
-                    style={{ marginTop: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
-                  >
-                    {copiedPix ? <><Check size={16} /> Código Pix copiado!</> : <><Copy size={16} /> Copiar código Pix</>}
-                  </button>
                 </div>
+                <button
+                  type="button"
+                  className="primary full"
+                  onClick={() => {
+                    navigator.clipboard.writeText(activeOrderModal.pixPayload);
+                    setCopiedPix(true);
+                    say('Código Pix copiado!');
+                  }}
+                >
+                  {copiedPix ? (
+                    <><Check size={16} style={{ marginRight: 6, verticalAlign: 'middle' }} /> Código Pix Copiado!</>
+                  ) : (
+                    <><Copy size={16} style={{ marginRight: 6, verticalAlign: 'middle' }} /> Copiar Código Pix</>
+                  )}
+                </button>
               </>
             ) : (
-              <>
-                <div style={{ background: '#e8f5e9', padding: 14, borderRadius: 10, border: '1px solid #c8e6c9', margin: '10px 0' }}>
-                  <b style={{ color: '#1b5e20', display: 'block', marginBottom: 4 }}>
-                    ✓ Pedido registrado e SEPARADO no site!
-                  </b>
-                  <p style={{ margin: 0, fontSize: 13, color: '#2e7d32' }}>
-                    Suas peças já foram separadas no estoque. Compareça à loja para realizar o pagamento no cartão ({money(activeOrderModal.total)}) e retirar seu pedido #{activeOrderModal.id}.
-                  </p>
-                </div>
-              </>
+              <div style={{ background: '#f5effb', padding: 14, borderRadius: 12, marginBottom: 14, fontSize: 14, color: '#4c125d' }}>
+                <p style={{ margin: '0 0 8px' }}>
+                  <strong>Seu pedido foi registrado e será separado na loja!</strong>
+                </p>
+                <p style={{ margin: 0, fontSize: 13 }}>
+                  O pagamento no valor de <b>{money(activeOrderModal.total)}</b> será realizado diretamente no cartão ao retirar suas peças na loja.
+                </p>
+              </div>
             )}
 
             <button
               type="button"
-              className="add-btn"
+              className="text-btn"
               onClick={() => handleCopyOrderSummary(activeOrderModal)}
-              style={{ width: '100%', marginTop: 6, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+              style={{ marginTop: 8 }}
             >
-              <Copy size={14} /> Copiar resumo do pedido
+              <Copy size={14} style={{ marginRight: 5, verticalAlign: 'middle' }} /> Copiar comprovante / resumo do pedido
             </button>
-
-            <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-              <button
-                type="button"
-                className="add-btn"
-                onClick={() => { setActiveOrderModal(null); setView('orders'); }}
-                style={{ flex: 1, marginTop: 0 }}
-              >
-                Ver meus pedidos
-              </button>
-              <button
-                type="button"
-                className="primary"
-                onClick={() => { setActiveOrderModal(null); setView('store'); }}
-                style={{ flex: 1 }}
-              >
-                Continuar comprando
-              </button>
-            </div>
           </div>
         </div>
       )}
 
-      {/* GAVETA DA SACOLA COM MENSAGENS DE PAGAMENTO E DESFAZER REMOÇÃO */}
+      {/* GAVETA DA SACOLA */}
       {drawer && (
         <div className="drawer-bg" onClick={() => setDrawer(false)}>
-          <aside className="drawer" onClick={e => e.stopPropagation()} style={{ width: 'min(100vw, 420px)', maxWidth: '100%' }}>
+          <div className="drawer" onClick={e => e.stopPropagation()}>
             <div className="drawer-head">
-              <h2>Sua sacola</h2>
-              <button onClick={() => setDrawer(false)}><X /></button>
+              <h3>Sua sacola ({totalCartItems})</h3>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {cart.length > 0 && (
+                  <button
+                    type="button"
+                    className="chip"
+                    onClick={() => {
+                      setCart([]);
+                      setRemovedCartItem(null);
+                      say('Sacola esvaziada.');
+                    }}
+                    style={{ fontSize: 11, padding: '4px 9px' }}
+                  >
+                    Limpar tudo
+                  </button>
+                )}
+                <button type="button" onClick={() => setDrawer(false)}><X /></button>
+              </div>
             </div>
 
             {removedCartItem && (
@@ -3204,7 +2781,7 @@ function App() {
                   border: '1px solid #d8b4fe',
                   borderRadius: 10,
                   padding: '8px 12px',
-                  marginBottom: 10,
+                  marginTop: 10,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
@@ -3219,42 +2796,88 @@ function App() {
                   style={{
                     background: '#65157d',
                     color: '#fff',
-                    borderRadius: 6,
+                    border: 'none',
+                    borderRadius: 7,
                     padding: '4px 9px',
-                    fontSize: 11,
                     fontWeight: 700,
-                    cursor: 'pointer'
+                    fontSize: 11,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4
                   }}
                 >
-                  Desfazer
+                  <RotateCcw size={12} /> Desfazer
                 </button>
               </div>
             )}
 
             {cart.map((x, i) => {
-              const latestProd = products.find(p => p.id === x.id);
-              const maxStock = latestProd ? Number(latestProd.stock || 0) : 0;
-              const overStock = maxStock <= 0 || x.qty > maxStock;
+              const liveProd = products.find(p => p.id === x.id);
+              const maxStock = liveProd ? Number(liveProd.stock || 0) : 0;
+              const stockExceeded = maxStock <= 0 || x.qty > maxStock;
 
               return (
-                <div className="cart-item" key={i} style={overStock ? { borderColor: '#fca5a5', background: '#fef2f2' } : undefined}>
-                  <span style={{ width: 46, height: 46, borderRadius: 8, overflow: 'hidden', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <div
+                  className="cart-item"
+                  key={`${x.id}-${x.color}-${x.size}-${i}`}
+                  style={{
+                    borderColor: stockExceeded ? '#fecaca' : undefined,
+                    background: stockExceeded ? '#fef2f2' : undefined,
+                    borderRadius: stockExceeded ? 10 : undefined,
+                    padding: stockExceeded ? 10 : undefined
+                  }}
+                >
+                  <div style={{ width: 46, height: 46, borderRadius: 8, overflow: 'hidden', background: '#f7f3f8', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
                     <ProductVisual item={x} />
-                  </span>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <b>{x.name}</b>
-                    <small>{x.color} • {x.size}</small>
-                    <strong>{money(x.price)} <small style={{ fontWeight: 500, color: '#666' }}>(Subtotal: {money(x.price * x.qty)})</small></strong>
-                    {overStock && (
-                      <small style={{ display: 'block', color: '#b91c1c', fontWeight: 700, marginTop: 2 }}>
-                        Estoque disponível: {maxStock} un. Ajuste a quantidade.
+                  </div>
+                  <div>
+                    <strong>{x.name}</strong>
+                    <small>{x.color} • Tam {x.size}</small>
+                    <b>{money(x.price * x.qty)}</b>
+                    {stockExceeded && (
+                      <small style={{ color: '#b91c1c', fontWeight: 700, display: 'block' }}>
+                        {maxStock > 0 ? `Disponível agora: ${maxStock} un.` : 'Produto esgotado'}
                       </small>
                     )}
                     <div className="stepper">
-                      <button onClick={() => qty(i, -1)}><Minus size={13} /></button>
-                      {x.qty}
-                      <button onClick={() => qty(i, 1)}><Plus size={13} /></button>
-                      <button className="remove" onClick={() => handleRemoveCartItem(i)}><Trash2 size={14} /></button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCart(c =>
+                            c.map((y, n) =>
+                              n === i ? { ...y, qty: Math.max(1, y.qty - 1) } : y
+                            )
+                          )
+                        }
+                      >
+                        <Minus size={14} />
+                      </button>
+                      <span>{x.qty}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCart(c =>
+                            c.map((y, n) => {
+                              if (n !== i) return y;
+                              if (y.qty >= maxStock) {
+                                say(`Máximo disponível em estoque: ${maxStock} un.`);
+                                return y;
+                              }
+                              return { ...y, qty: y.qty + 1 };
+                            })
+                          )
+                        }
+                      >
+                        <Plus size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="remove"
+                        onClick={() => handleRemoveCartItem(i)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -3263,105 +2886,112 @@ function App() {
             {!cart.length && <p className="empty">Sua sacola está vazia.</p>}
 
             {cart.length > 0 && (
-              <div style={{ margin: '14px 0', padding: 12, background: '#f8f8fb', borderRadius: 10, border: '1px solid #ececf2' }}>
-                <small style={{ fontWeight: 700, display: 'block', marginBottom: 8, color: '#444' }}>
-                  COMO DESEJA PAGAR NO SITE?
-                </small>
-
-                <label
-                  onClick={() => setPaymentMethod('pix')}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 10,
-                    padding: 10,
-                    borderRadius: 8,
-                    border: paymentMethod === 'pix' ? '2px solid #6a1b9a' : '1px solid #ddd',
-                    background: paymentMethod === 'pix' ? '#f3e5f5' : '#fff',
-                    cursor: 'pointer',
-                    marginBottom: 8
-                  }}
-                >
-                  <input
-                    type="radio"
-                    name="payment"
-                    checked={paymentMethod === 'pix'}
-                    onChange={() => setPaymentMethod('pix')}
-                  />
-                  <QrCode size={18} color="#6a1b9a" />
-                  <div>
-                    <b style={{ display: 'block', fontSize: 13 }}>Pix ({STORE_CONFIG.pixKey})</b>
-                    <small style={{ color: '#666' }}>Gera o código Pix Copia e Cola direto aqui no site</small>
+              <>
+                <div style={{ margin: '14px 0', padding: 12, background: '#f8f8fb', borderRadius: 10, border: '1px solid #ececf2' }}>
+                  <strong style={{ fontSize: 13, display: 'block', marginBottom: 8 }}>Forma de pagamento:</strong>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod('pix')}
+                      style={{
+                        padding: '10px 8px',
+                        borderRadius: 8,
+                        border: paymentMethod === 'pix' ? '2px solid #65157d' : '1px solid #ddd',
+                        background: paymentMethod === 'pix' ? '#f5effb' : '#fff',
+                        fontWeight: 600,
+                        fontSize: 12,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 6
+                      }}
+                    >
+                      <QrCode size={16} /> Pix
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod('card_store')}
+                      style={{
+                        padding: '10px 8px',
+                        borderRadius: 8,
+                        border: paymentMethod === 'card_store' ? '2px solid #65157d' : '1px solid #ddd',
+                        background: paymentMethod === 'card_store' ? '#f5effb' : '#fff',
+                        fontWeight: 600,
+                        fontSize: 12,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 6
+                      }}
+                    >
+                      <CreditCard size={16} /> Cartão (Pagar na loja)
+                    </button>
                   </div>
-                </label>
 
-                <label
-                  onClick={() => setPaymentMethod('card_store')}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 10,
-                    padding: 10,
-                    borderRadius: 8,
-                    border: paymentMethod === 'card_store' ? '2px solid #6a1b9a' : '1px solid #ddd',
-                    background: paymentMethod === 'card_store' ? '#f3e5f5' : '#fff',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <input
-                    type="radio"
-                    name="payment"
-                    checked={paymentMethod === 'card_store'}
-                    onChange={() => setPaymentMethod('card_store')}
-                  />
-                  <CreditCard size={18} color="#6a1b9a" />
-                  <div>
-                    <b style={{ display: 'block', fontSize: 13 }}>Cartão (Pagar na loja)</b>
-                    <small style={{ color: '#666' }}>Registra e separa o pedido no site para retirada</small>
-                  </div>
-                </label>
-
-                <div
-                  style={{
-                    marginTop: 10,
-                    padding: '9px 10px',
-                    borderRadius: 8,
-                    background: paymentMethod === 'pix' ? '#f5effb' : '#eefdf4',
-                    border: paymentMethod === 'pix' ? '1px solid #dec9f2' : '1px solid #bbf7d0',
-                    fontSize: 12,
-                    color: paymentMethod === 'pix' ? '#4c125d' : '#166534',
-                    lineHeight: 1.4
-                  }}
-                >
-                  {paymentMethod === 'pix'
-                    ? 'Ao finalizar, exibimos o código Pix Copia e Cola e seu pedido fica como "Aguardando Pix". Acompanhe a confirmação em Meus pedidos.'
-                    : 'Ao finalizar, seu pedido entra como "Separado (Pagar na loja)". Você paga no cartão no balcão ao retirar.'}
+                  {paymentMethod === 'pix' ? (
+                    <div
+                      style={{
+                        marginTop: 10,
+                        padding: '9px 10px',
+                        borderRadius: 8,
+                        background: '#f5effb',
+                        border: '1px solid #dec9f2',
+                        color: '#4c125d',
+                        fontSize: 12,
+                        lineHeight: 1.4
+                      }}
+                    >
+                      <strong>Pagamento via Pix:</strong> ao finalizar, você recebe o QR Code e o código Copia e Cola para pagar no aplicativo do seu banco.
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        marginTop: 10,
+                        padding: '9px 10px',
+                        borderRadius: 8,
+                        background: '#eefdf4',
+                        border: '1px solid #bbf7d0',
+                        color: '#166534',
+                        fontSize: 12,
+                        lineHeight: 1.4
+                      }}
+                    >
+                      <strong>Pagamento no Cartão (na loja):</strong> suas peças ficam reservadas na loja para você passar o cartão na retirada.
+                    </div>
+                  )}
                 </div>
-              </div>
-            )}
 
-            <div className="drawer-total">
-              <span>Total ({totalCartItems} {totalCartItems === 1 ? 'item' : 'itens'})</span>
-              <b>{money(total)}</b>
-            </div>
-            <button className="primary full" disabled={!cart.length || cartHasStockIssue} onClick={checkout}>
-              {cartHasStockIssue
-                ? 'Ajuste o estoque dos itens para finalizar'
-                : paymentMethod === 'pix'
-                  ? 'Finalizar no site (Gerar Pix)'
-                  : 'Finalizar no site (Separar pedido)'}
-            </button>
-          </aside>
+                <div className="drawer-total"><span>Total</span><b>{money(total)}</b></div>
+                <button
+                  type="button"
+                  className="primary full"
+                  onClick={handleCheckout}
+                  disabled={cartHasStockIssue}
+                >
+                  {paymentMethod === 'pix' ? 'Gerar Pix e finalizar pedido' : 'Separar pedido para pagar na loja'}
+                </button>
+              </>
+            )}
+          </div>
         </div>
       )}
 
-      {/* BOTÃO FLUTUANTE DE WHATSAPP NO CANTO DIREITO COM PERGUNTAS E RESPOSTAS AUTOMÁTICAS */}
+      <footer>
+        <div className="footer-brand">MODA <b>&amp;</b> MAGAZINE</div>
+        <p>Moda, acessórios e papelaria em um só lugar.</p>
+        <small>© 2026 Moda &amp; Magazine. Todos os direitos reservados.</small>
+        <button type="button" onClick={() => setView(admin ? 'admin' : 'adminLogin')}>Acesso administrativo</button>
+      </footer>
+
+      {/* WIDGET WHATSAPP COM PERGUNTAS AUTOMÁTICAS NO CANTO INFERIOR DIREITO */}
       <div
         style={{
           position: 'fixed',
           right: 18,
           bottom: 18,
-          zIndex: 95,
+          zIndex: 85,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'flex-end',
@@ -3371,104 +3001,112 @@ function App() {
         {waWidgetOpen && (
           <div
             style={{
-              width: 'min(92vw, 350px)',
-              background: '#fff',
-              border: '1px solid #dfd3ea',
-              borderRadius: 18,
-              boxShadow: '0 18px 42px rgba(24, 9, 44, 0.24)',
+              width: 'min(360px, calc(100vw - 32px))',
+              background: '#ffffff',
+              borderRadius: 16,
+              border: '1px solid #e2d8ea',
+              boxShadow: '0 18px 42px rgba(24, 8, 36, 0.24)',
               overflow: 'hidden'
             }}
           >
             <div
               style={{
-                background: 'linear-gradient(135deg, #128c7e 0%, #25d366 100%)',
+                background: 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)',
                 color: '#fff',
                 padding: '12px 14px',
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'space-between'
+                justifyContent: 'space-between',
+                gap: 8
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <MessageCircle size={20} />
-                <div>
-                  <b style={{ display: 'block', fontSize: 13 }}>Atendimento & Respostas Rápidas</b>
-                  <small style={{ fontSize: 11, opacity: 0.92 }}>MODA & MAGAZINE</small>
-                </div>
+              <div>
+                <strong style={{ display: 'block', fontSize: 14 }}>Atendimento Moda &amp; Magazine</strong>
+                <small style={{ opacity: 0.92, fontSize: 11 }}>Respostas rápidas ou WhatsApp direto</small>
               </div>
               <button
                 type="button"
-                aria-label="Fechar atendimento"
                 onClick={() => setWaWidgetOpen(false)}
-                style={{ background: 'rgba(0,0,0,0.18)', color: '#fff', borderRadius: 8, padding: 5, cursor: 'pointer' }}
+                aria-label="Fechar atendimento"
+                style={{
+                  background: 'rgba(255,255,255,0.2)',
+                  color: '#fff',
+                  border: 'none',
+                  borderRadius: 8,
+                  width: 28,
+                  height: 28,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer'
+                }}
               >
-                <X size={15} />
+                <X size={16} />
               </button>
             </div>
 
-            <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10, maxHeight: '62dvh', overflowY: 'auto' }}>
-              <small style={{ fontWeight: 700, color: '#5b1674', fontSize: 11 }}>PERGUNTAS FREQUENTES:</small>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {FAQ_BOT_ITEMS.map(item => {
-                  const active = selectedFaqId === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleSelectFaq(item)}
-                      style={{
-                        textAlign: 'left',
-                        padding: '8px 10px',
-                        borderRadius: 10,
-                        border: active ? '1.5px solid #25d366' : '1px solid #e7e1ef',
-                        background: active ? '#eefdf4' : '#faf8fc',
-                        color: '#23162b',
-                        fontSize: 12,
-                        fontWeight: 600,
-                        cursor: 'pointer'
-                      }}
-                    >
-                      {item.question}
-                    </button>
-                  );
-                })}
+            <div style={{ padding: 12, display: 'grid', gap: 10, maxHeight: 390, overflowY: 'auto' }}>
+              <div style={{ fontSize: 12, color: '#555', fontWeight: 600 }}>
+                Escolha uma dúvida frequente:
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {FAQ_BOT_ITEMS.map(item => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectFaq(item)}
+                    style={{
+                      textAlign: 'left',
+                      fontSize: 12,
+                      padding: '6px 10px',
+                      borderRadius: 10,
+                      border: selectedFaqId === item.id ? '1.5px solid #16a34a' : '1px solid #e4dce9',
+                      background: selectedFaqId === item.id ? '#ecfdf5' : '#faf8fc',
+                      color: selectedFaqId === item.id ? '#14532d' : '#241c29',
+                      fontWeight: 600,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {item.question}
+                  </button>
+                ))}
               </div>
 
               <div
                 style={{
-                  background: '#f3f7f5',
-                  border: '1px solid #cbead8',
+                  background: '#f3faf5',
+                  border: '1px solid #ccebd6',
                   borderRadius: 12,
-                  padding: 10,
-                  fontSize: 12,
-                  lineHeight: 1.45,
-                  color: '#1b3828'
+                  padding: '10px 12px',
+                  fontSize: 13,
+                  color: '#1b3b26',
+                  lineHeight: 1.45
                 }}
               >
-                <b style={{ display: 'block', marginBottom: 4, color: '#0f6e42' }}>Resposta automática:</b>
                 {botReplyText}
               </div>
 
               <form onSubmit={handleAskBot} style={{ display: 'flex', gap: 6 }}>
                 <input
-                  type="text"
-                  placeholder="Digite sua dúvida..."
                   value={customWaQuestion}
                   onChange={e => setCustomWaQuestion(e.target.value)}
+                  placeholder="Digite sua dúvida aqui..."
                   style={{
                     flex: 1,
                     padding: '8px 10px',
                     borderRadius: 10,
-                    border: '1px solid #d5cde0',
-                    fontSize: 12
+                    border: '1px solid #dcd4e2',
+                    fontSize: 13
                   }}
                 />
                 <button
                   type="submit"
-                  aria-label="Enviar pergunta"
+                  aria-label="Enviar dúvida"
                   style={{
                     background: '#65157d',
                     color: '#fff',
+                    border: 'none',
                     borderRadius: 10,
                     padding: '0 12px',
                     display: 'inline-flex',
@@ -3477,29 +3115,31 @@ function App() {
                     cursor: 'pointer'
                   }}
                 >
-                  <Send size={14} />
+                  <Send size={15} />
                 </button>
               </form>
 
               <a
-                href={waDirectLink}
+                href={`https://wa.me/${STORE_CONFIG.whatsapp}?text=${encodeURIComponent(
+                  'Olá! Vim pelo site Moda & Magazine e gostaria de atendimento.'
+                )}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 style={{
-                  background: '#25d366',
+                  background: '#16a34a',
                   color: '#fff',
                   textDecoration: 'none',
-                  padding: '9px 12px',
                   borderRadius: 10,
+                  padding: '10px 12px',
                   fontWeight: 700,
-                  fontSize: 12,
+                  fontSize: 13,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 6
                 }}
               >
-                <MessageCircle size={15} /> Falar no WhatsApp
+                <MessageCircle size={16} /> Abrir conversa no WhatsApp
               </a>
             </div>
           </div>
@@ -3507,8 +3147,8 @@ function App() {
 
         <button
           type="button"
+          onClick={() => setWaWidgetOpen(v => !v)}
           aria-label="Abrir WhatsApp e perguntas automáticas"
-          onClick={() => setWaWidgetOpen(o => !o)}
           style={{
             height: 54,
             padding: '0 18px',
@@ -3530,7 +3170,12 @@ function App() {
         </button>
       </div>
 
-      {notice && <div className="toast">{notice}</div>}
+      {notice && (
+        <div className="toast">
+          <CheckCircle2 size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+          {notice}
+        </div>
+      )}
     </>
   );
 }
