@@ -45,7 +45,8 @@ import {
   Move,
   RotateCcw,
   Bell,
-  Clock
+  Clock,
+  Percent
 } from 'lucide-react';
 import './style.css';
 
@@ -71,6 +72,13 @@ const PHOTO_SIZE_PRESETS = {
   '800x600': { label: 'Paisagem Loja (800×600)', width: 800, height: 600 },
   '800x800': { label: 'Alta Resolução (800×800)', width: 800, height: 800 },
   '1000x750': { label: 'Vitrine HD (1000×750)', width: 1000, height: 750 }
+};
+
+const SLIDE_SIZE_PRESETS = {
+  '1200x420': { label: 'Banner Wide Padrão (1200×420)', width: 1200, height: 420 },
+  '1280x480': { label: 'Banner Destaque HD (1280×480)', width: 1280, height: 480 },
+  '1400x460': { label: 'Banner Panorâmico (1400×460)', width: 1400, height: 460 },
+  '1080x540': { label: 'Banner Mobile/Social (1080×540)', width: 1080, height: 540 }
 };
 
 const FAQ_BOT_ITEMS = [
@@ -111,7 +119,9 @@ const DEFAULT_SLIDES = [
     onlyOffers: false,
     bgColor: '#4c125d',
     image: '',
-    emoji: '🛍️'
+    emoji: '🛍️',
+    slideSize: '1200x420',
+    fitMode: 'cover'
   },
   {
     id: 2,
@@ -123,7 +133,9 @@ const DEFAULT_SLIDES = [
     onlyOffers: false,
     bgColor: '#2c1654',
     image: '',
-    emoji: '👕'
+    emoji: '👕',
+    slideSize: '1200x420',
+    fitMode: 'cover'
   },
   {
     id: 3,
@@ -135,7 +147,9 @@ const DEFAULT_SLIDES = [
     onlyOffers: true,
     bgColor: '#65157d',
     image: '',
-    emoji: '🎒'
+    emoji: '🎒',
+    slideSize: '1200x420',
+    fitMode: 'cover'
   }
 ];
 
@@ -177,6 +191,60 @@ function extractOrderISODate(order) {
     return `${match[3]}-${match[2]}-${match[1]}`;
   }
   return getLocalISODate();
+}
+
+function calcDiscountPercent(price, oldPrice) {
+  const p = Number(price || 0);
+  const o = Number(oldPrice || 0);
+  if (o > p && p > 0) {
+    return Math.round(((o - p) / o) * 100);
+  }
+  return 0;
+}
+
+function renderAdjustedImageDataURL({
+  src,
+  width,
+  height,
+  fitMode = 'cover',
+  zoom = 1,
+  offsetX = 0,
+  offsetY = 0,
+  bgColor = '#f7f5fa'
+}) {
+  return new Promise(resolve => {
+    if (!src) {
+      resolve('');
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = bgColor;
+      ctx.fillRect(0, 0, width, height);
+
+      const baseScale =
+        fitMode === 'contain'
+          ? Math.min(width / img.width, height / img.height)
+          : Math.max(width / img.width, height / img.height);
+
+      const finalScale = baseScale * zoom;
+      const drawW = img.width * finalScale;
+      const drawH = img.height * finalScale;
+      const moveX = (offsetX / 100) * (width * 0.4);
+      const moveY = (offsetY / 100) * (height * 0.4);
+      const dx = (width - drawW) / 2 + moveX;
+      const dy = (height - drawH) / 2 + moveY;
+
+      ctx.drawImage(img, dx, dy, drawW, drawH);
+      resolve(canvas.toDataURL('image/jpeg', 0.86));
+    };
+    img.onerror = () => resolve(src);
+    img.src = src;
+  });
 }
 
 function generatePixPayload({ key, name, city, amount, txid = '***' }) {
@@ -261,6 +329,7 @@ function parseNumberBR(raw, fallback = 0) {
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : fallback;
   const cleaned = String(raw || '')
     .replace(/R\$/gi, '')
+    .replace(/%/g, '')
     .replace(/\s+/g, '')
     .trim();
   if (!cleaned) return fallback;
@@ -291,14 +360,14 @@ function downloadExcelCsv(filename, rows) {
 }
 
 const seed = [
-  { id: 1, name: 'Camisa Polo Litoral Surf', category: 'Moda masculina', price: 59.90, old: 79.90, colors: ['Preto', 'Branco', 'Azul'], sizes: ['P', 'M', 'G', 'GG'], stock: 24, description: 'Camisa polo casual, confortável e versátil.', emoji: '👕', image: '', fitMode: 'cover', photoSize: '800x600', offer: true },
-  { id: 2, name: 'Camiseta Básica Premium', category: 'Moda masculina', price: 39.90, old: 49.90, colors: ['Preto', 'Branco', 'Cinza'], sizes: ['P', 'M', 'G', 'GG'], stock: 32, description: 'Peça essencial para o dia a dia.', emoji: '👔', image: '', fitMode: 'cover', photoSize: '800x600', offer: true },
-  { id: 3, name: 'Bolsa Urbana', category: 'Acessórios', price: 89.90, old: 0, colors: ['Preto', 'Caramelo'], sizes: ['Único'], stock: 12, description: 'Bolsa prática para acompanhar sua rotina.', emoji: '👜', image: '', fitMode: 'cover', photoSize: '800x600' },
-  { id: 4, name: 'Mochila Escolar', category: 'Papelaria', price: 74.90, old: 89.90, colors: ['Roxo', 'Preto', 'Rosa'], sizes: ['Único'], stock: 18, description: 'Mochila espaçosa para estudos e trabalho.', emoji: '🎒', image: '', fitMode: 'cover', photoSize: '800x600', offer: true },
-  { id: 5, name: 'Kit Caderno + Canetas', category: 'Papelaria', price: 29.90, old: 0, colors: ['Colorido'], sizes: ['Único'], stock: 40, description: 'Kit para organizar ideias e tarefas.', emoji: '📚', image: '', fitMode: 'cover', photoSize: '800x600' },
-  { id: 6, name: 'Relógio Casual', category: 'Acessórios', price: 99.90, old: 119.90, colors: ['Preto', 'Dourado'], sizes: ['Único'], stock: 9, description: 'Design moderno para diferentes ocasiões.', emoji: '⌚', image: '', fitMode: 'cover', photoSize: '800x600', offer: true },
-  { id: 7, name: 'Tênis Casual', category: 'Calçados', price: 129.90, old: 0, colors: ['Branco', 'Preto'], sizes: ['37', '38', '39', '40', '41', '42'], stock: 15, description: 'Conforto e estilo para todos os dias.', emoji: '👟', image: '', fitMode: 'cover', photoSize: '800x600' },
-  { id: 8, name: 'Estojo Escolar', category: 'Papelaria', price: 19.90, old: 0, colors: ['Roxo', 'Azul', 'Rosa'], sizes: ['Único'], stock: 26, description: 'Estojo compacto para seus materiais.', emoji: '✏️', image: '', fitMode: 'cover', photoSize: '800x600' }
+  { id: 1, name: 'Camisa Polo Litoral Surf', category: 'Moda masculina', price: 59.90, old: 79.90, discountPct: 25, colors: ['Preto', 'Branco', 'Azul'], sizes: ['P', 'M', 'G', 'GG'], stock: 24, description: 'Camisa polo casual, confortável e versátil.', emoji: '👕', image: '', fitMode: 'cover', photoSize: '800x600', offer: true },
+  { id: 2, name: 'Camiseta Básica Premium', category: 'Moda masculina', price: 39.90, old: 49.90, discountPct: 20, colors: ['Preto', 'Branco', 'Cinza'], sizes: ['P', 'M', 'G', 'GG'], stock: 32, description: 'Peça essencial para o dia a dia.', emoji: '👔', image: '', fitMode: 'cover', photoSize: '800x600', offer: true },
+  { id: 3, name: 'Bolsa Urbana', category: 'Acessórios', price: 89.90, old: 0, discountPct: 0, colors: ['Preto', 'Caramelo'], sizes: ['Único'], stock: 12, description: 'Bolsa prática para acompanhar sua rotina.', emoji: '👜', image: '', fitMode: 'cover', photoSize: '800x600' },
+  { id: 4, name: 'Mochila Escolar', category: 'Papelaria', price: 74.90, old: 89.90, discountPct: 17, colors: ['Roxo', 'Preto', 'Rosa'], sizes: ['Único'], stock: 18, description: 'Mochila espaçosa para estudos e trabalho.', emoji: '🎒', image: '', fitMode: 'cover', photoSize: '800x600', offer: true },
+  { id: 5, name: 'Kit Caderno + Canetas', category: 'Papelaria', price: 29.90, old: 0, discountPct: 0, colors: ['Colorido'], sizes: ['Único'], stock: 40, description: 'Kit para organizar ideias e tarefas.', emoji: '📚', image: '', fitMode: 'cover', photoSize: '800x600' },
+  { id: 6, name: 'Relógio Casual', category: 'Acessórios', price: 99.90, old: 119.90, discountPct: 17, colors: ['Preto', 'Dourado'], sizes: ['Único'], stock: 9, description: 'Design moderno para diferentes ocasiões.', emoji: '⌚', image: '', fitMode: 'cover', photoSize: '800x600', offer: true },
+  { id: 7, name: 'Tênis Casual', category: 'Calçados', price: 129.90, old: 0, discountPct: 0, colors: ['Branco', 'Preto'], sizes: ['37', '38', '39', '40', '41', '42'], stock: 15, description: 'Conforto e estilo para todos os dias.', emoji: '👟', image: '', fitMode: 'cover', photoSize: '800x600' },
+  { id: 8, name: 'Estojo Escolar', category: 'Papelaria', price: 19.90, old: 0, discountPct: 0, colors: ['Roxo', 'Azul', 'Rosa'], sizes: ['Único'], stock: 26, description: 'Estojo compacto para seus materiais.', emoji: '✏️', image: '', fitMode: 'cover', photoSize: '800x600' }
 ];
 
 const money = n => Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -331,12 +400,36 @@ function App() {
   const [removedCartItem, setRemovedCartItem] = useState(null);
   const [slides, setSlides] = useState(() => {
     const saved = read('mm_slides', DEFAULT_SLIDES);
-    return Array.isArray(saved) && saved.length === 3 ? saved : DEFAULT_SLIDES;
+    return Array.isArray(saved) && saved.length === 3
+      ? saved.map(s => ({
+          ...s,
+          slideSize: SLIDE_SIZE_PRESETS[s.slideSize] ? s.slideSize : '1200x420',
+          fitMode: s.fitMode === 'contain' ? 'contain' : 'cover'
+        }))
+      : DEFAULT_SLIDES;
   });
   const [currentSlide, setCurrentSlide] = useState(0);
   const [slidePaused, setSlidePaused] = useState(false);
+
+  // Estados de edição do slide (tamanho, ajuste e enquadramento sem conflito)
   const [editingSlide, setEditingSlide] = useState(null);
+  const [slideForm, setSlideForm] = useState({
+    eyebrow: '',
+    title: '',
+    subtitle: '',
+    buttonText: 'Explorar produtos',
+    targetCategory: 'Todos',
+    onlyOffers: false,
+    bgColor: '#4c125d',
+    emoji: '🛍️',
+    slideSize: '1200x420',
+    fitMode: 'cover'
+  });
+  const [rawSlideImg, setRawSlideImg] = useState('');
   const [slidePreviewImg, setSlidePreviewImg] = useState('');
+  const [slideZoom, setSlideZoom] = useState(1);
+  const [slideOffsetX, setSlideOffsetX] = useState(0);
+  const [slideOffsetY, setSlideOffsetY] = useState(0);
 
   const [category, setCategory] = useState('Todos');
   const [query, setQuery] = useState('');
@@ -349,9 +442,9 @@ function App() {
   const [zoomLevel, setZoomLevel] = useState(1);
   const [drawer, setDrawer] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [view, setView] = useState('store'); // 'store' | 'customer' | 'orders' | 'adminLogin' | 'admin'
+  const [view, setView] = useState('store');
   const [admin, setAdmin] = useState(() => read('mm_admin', false));
-  const [adminSection, setAdminSection] = useState('overview'); // 'overview' | 'products' | 'slides'
+  const [adminSection, setAdminSection] = useState('overview');
   const [adminProductSearch, setAdminProductSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState('todos');
 
@@ -370,7 +463,22 @@ function App() {
   const [customer, setCustomer] = useState(() => read('mm_customer', null));
   const [custForm, setCustForm] = useState({ name: '', email: '', phone: '' });
   const [notice, setNotice] = useState('');
+
+  // Estados de cadastro / edição de produto + desconto percentual
   const [editing, setEditing] = useState(null);
+  const [prodForm, setProdForm] = useState({
+    name: '',
+    category: 'Moda masculina',
+    price: '',
+    old: '',
+    discountPct: '',
+    stock: '10',
+    colors: 'Preto, Branco',
+    sizes: 'P, M, G',
+    emoji: '🛍️',
+    description: '',
+    offer: false
+  });
   const [previewImg, setPreviewImg] = useState('');
   const [editZoom, setEditZoom] = useState(1);
   const [editFitMode, setEditFitMode] = useState('cover');
@@ -378,6 +486,7 @@ function App() {
   const [editOffsetX, setEditOffsetX] = useState(0);
   const [editOffsetY, setEditOffsetY] = useState(0);
   const [rawUploadedImg, setRawUploadedImg] = useState('');
+
   const [orders, setOrders] = useState(() => read('mm_orders', []));
   const [deletedOrders, setDeletedOrders] = useState(() => read('mm_deleted_orders', []));
   const [seenOrderStates, setSeenOrderStates] = useState(() => read('mm_seen_order_states', {}));
@@ -406,14 +515,12 @@ function App() {
   useEffect(() => localStorage.setItem('mm_customer', JSON.stringify(customer)), [customer]);
   useEffect(() => localStorage.setItem('mm_slides', JSON.stringify(slides)), [slides]);
 
-  // Limpa sugestão de desfazer remoção do carrinho após 6 segundos
   useEffect(() => {
     if (!removedCartItem) return;
     const t = setTimeout(() => setRemovedCartItem(null), 6000);
     return () => clearTimeout(t);
   }, [removedCartItem]);
 
-  // Rotação automática do carrossel de 3 slides na loja
   useEffect(() => {
     if (view !== 'store' || slidePaused || slides.length <= 1) return;
     const timer = setInterval(() => {
@@ -426,52 +533,122 @@ function App() {
     setSelectedQty(1);
   }, [selected]);
 
+  // Inicializa formulário e imagem do slide em edição
   useEffect(() => {
-    setSlidePreviewImg(editingSlide?.image || '');
+    if (!editingSlide) {
+      setRawSlideImg('');
+      setSlidePreviewImg('');
+      return;
+    }
+    const presetKey = SLIDE_SIZE_PRESETS[editingSlide.slideSize]
+      ? editingSlide.slideSize
+      : '1200x420';
+    setSlideForm({
+      eyebrow: editingSlide.eyebrow || '',
+      title: editingSlide.title || '',
+      subtitle: editingSlide.subtitle || '',
+      buttonText: editingSlide.buttonText || 'Explorar produtos',
+      targetCategory: editingSlide.targetCategory || 'Todos',
+      onlyOffers: Boolean(editingSlide.onlyOffers),
+      bgColor: editingSlide.bgColor || '#4c125d',
+      emoji: editingSlide.emoji || '🛍️',
+      slideSize: presetKey,
+      fitMode: editingSlide.fitMode === 'contain' ? 'contain' : 'cover'
+    });
+    setRawSlideImg(editingSlide.image || '');
+    setSlidePreviewImg(editingSlide.image || '');
+    setSlideZoom(1);
+    setSlideOffsetX(0);
+    setSlideOffsetY(0);
   }, [editingSlide]);
 
+  // Renderiza prévia do slide no tamanho escolhido sem conflito de proporção
   useEffect(() => {
-    setPreviewImg(editing?.image || '');
-    setRawUploadedImg(editing?.image || '');
+    if (!editingSlide) return;
+    if (!rawSlideImg) {
+      setSlidePreviewImg('');
+      return;
+    }
+    const preset = SLIDE_SIZE_PRESETS[slideForm.slideSize] || SLIDE_SIZE_PRESETS['1200x420'];
+    let active = true;
+    renderAdjustedImageDataURL({
+      src: rawSlideImg,
+      width: preset.width,
+      height: preset.height,
+      fitMode: slideForm.fitMode,
+      zoom: slideZoom,
+      offsetX: slideOffsetX,
+      offsetY: slideOffsetY,
+      bgColor: slideForm.bgColor || '#4c125d'
+    }).then(dataUrl => {
+      if (active) setSlidePreviewImg(dataUrl);
+    });
+    return () => {
+      active = false;
+    };
+  }, [editingSlide, rawSlideImg, slideForm.slideSize, slideForm.fitMode, slideForm.bgColor, slideZoom, slideOffsetX, slideOffsetY]);
+
+  // Inicializa formulário e imagem do produto em edição / criação
+  useEffect(() => {
+    if (!editing) {
+      setPreviewImg('');
+      setRawUploadedImg('');
+      return;
+    }
+    const priceVal = editing.price ? String(editing.price) : '';
+    const oldVal = editing.old ? String(editing.old) : '';
+    const pctVal =
+      editing.discountPct
+        ? String(editing.discountPct)
+        : calcDiscountPercent(editing.price, editing.old) > 0
+          ? String(calcDiscountPercent(editing.price, editing.old))
+          : '';
+
+    setProdForm({
+      name: editing.name || '',
+      category: editing.category || 'Moda masculina',
+      price: priceVal,
+      old: oldVal,
+      discountPct: pctVal,
+      stock: String(editing.stock ?? 10),
+      colors: editing.colors?.join(', ') || 'Preto, Branco',
+      sizes: editing.sizes?.join(', ') || 'P, M, G',
+      emoji: editing.emoji || '🛍️',
+      description: editing.description || '',
+      offer: Boolean(editing.offer)
+    });
+    setPreviewImg(editing.image || '');
+    setRawUploadedImg(editing.image || '');
     setEditZoom(1);
-    setEditFitMode(editing?.fitMode || 'cover');
-    setEditPhotoSize(PHOTO_SIZE_PRESETS[editing?.photoSize] ? editing.photoSize : '800x600');
+    setEditFitMode(editing.fitMode === 'contain' ? 'contain' : 'cover');
+    setEditPhotoSize(PHOTO_SIZE_PRESETS[editing.photoSize] ? editing.photoSize : '800x600');
     setEditOffsetX(0);
     setEditOffsetY(0);
   }, [editing]);
 
+  // Renderiza prévia do produto no tamanho escolhido sem conflito de proporção
   useEffect(() => {
     if (!rawUploadedImg) {
       setPreviewImg('');
       return;
     }
     const preset = PHOTO_SIZE_PRESETS[editPhotoSize] || PHOTO_SIZE_PRESETS['800x600'];
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = preset.width;
-      canvas.height = preset.height;
-      const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#f7f5fa';
-      ctx.fillRect(0, 0, preset.width, preset.height);
-
-      const baseScale =
-        editFitMode === 'contain'
-          ? Math.min(preset.width / img.width, preset.height / img.height)
-          : Math.max(preset.width / img.width, preset.height / img.height);
-
-      const finalScale = baseScale * editZoom;
-      const drawW = img.width * finalScale;
-      const drawH = img.height * finalScale;
-      const moveX = (editOffsetX / 100) * (preset.width * 0.4);
-      const moveY = (editOffsetY / 100) * (preset.height * 0.4);
-      const dx = (preset.width - drawW) / 2 + moveX;
-      const dy = (preset.height - drawH) / 2 + moveY;
-
-      ctx.drawImage(img, dx, dy, drawW, drawH);
-      setPreviewImg(canvas.toDataURL('image/jpeg', 0.86));
+    let active = true;
+    renderAdjustedImageDataURL({
+      src: rawUploadedImg,
+      width: preset.width,
+      height: preset.height,
+      fitMode: editFitMode,
+      zoom: editZoom,
+      offsetX: editOffsetX,
+      offsetY: editOffsetY,
+      bgColor: '#f7f5fa'
+    }).then(dataUrl => {
+      if (active) setPreviewImg(dataUrl);
+    });
+    return () => {
+      active = false;
     };
-    img.src = rawUploadedImg;
   }, [rawUploadedImg, editZoom, editFitMode, editPhotoSize, editOffsetX, editOffsetY]);
 
   const categories = ['Todos', 'Moda masculina', 'Moda feminina', 'Calçados', 'Acessórios', 'Papelaria'];
@@ -483,13 +660,14 @@ function App() {
       if (onlyOffers && !p.offer) return false;
       if (!terms.length) return true;
 
+      const pct = calcDiscountPercent(p.price, p.old) || Number(p.discountPct || 0);
       const searchableBlob = normalizeText([
         p.name,
         p.category,
         p.description,
         ...(p.colors || []),
         ...(p.sizes || []),
-        p.offer ? 'oferta promocao desconto' : ''
+        p.offer ? `oferta promocao desconto ${pct}%` : ''
       ].join(' '));
 
       return terms.every(term => searchableBlob.includes(term));
@@ -515,7 +693,6 @@ function App() {
     });
   }, [orders, periodMode, filterDay, filterMonth, filterYear, orderStatusFilter]);
 
-  // Pedidos ativos e excluídos do cliente atual para avisar mudanças de status
   const customerActiveOrders = useMemo(() => {
     if (!customer?.email) return [];
     return orders.filter(o => o.customer?.email === customer.email);
@@ -536,7 +713,6 @@ function App() {
     return [...changed.map(o => ({ type: 'status', order: o })), ...newlyDeleted.map(o => ({ type: 'deleted', order: o }))];
   }, [customer, customerActiveOrders, customerDeletedOrders, seenOrderStates]);
 
-  // Marca atualizações como vistas ao abrir a tela de Meus pedidos
   useEffect(() => {
     if (view !== 'orders' || !customer?.email) return;
     setSeenOrderStates(prev => {
@@ -551,7 +727,6 @@ function App() {
     });
   }, [view, customer, customerActiveOrders, customerDeletedOrders]);
 
-  // Verifica se há algum item na sacola com quantidade maior que o estoque atual
   const cartHasStockIssue = useMemo(() => {
     return cart.some(item => {
       const prod = products.find(p => p.id === item.id);
@@ -560,7 +735,6 @@ function App() {
     });
   }, [cart, products]);
 
-  // Cálculo do valor total de produtos cadastrados e em estoque
   const inventoryTotals = useMemo(() => {
     const totalStockUnits = products.reduce((sum, p) => sum + Number(p.stock || 0), 0);
     const totalStockValue = products.reduce((sum, p) => sum + Number(p.price || 0) * Number(p.stock || 0), 0);
@@ -593,6 +767,74 @@ function App() {
   const total = cart.reduce((s, x) => s + x.price * x.qty, 0);
   const totalCartItems = cart.reduce((s, x) => s + x.qty, 0);
   const say = t => { setNotice(t); setTimeout(() => setNotice(''), 4500); };
+
+  // Funções de sincronização entre Preço Atual, Preço Anterior e % de Desconto
+  function handlePriceFieldChange(nextPriceStr) {
+    const p = parseNumberBR(nextPriceStr, NaN);
+    const o = parseNumberBR(prodForm.old, NaN);
+    const pct = parseNumberBR(prodForm.discountPct, NaN);
+
+    let nextOld = prodForm.old;
+    let nextPct = prodForm.discountPct;
+
+    if (!Number.isNaN(p) && p > 0 && !Number.isNaN(o) && o > p) {
+      nextPct = String(Math.round(((o - p) / o) * 100));
+    } else if (!Number.isNaN(p) && p > 0 && !Number.isNaN(pct) && pct > 0 && pct < 100) {
+      nextOld = (p / (1 - pct / 100)).toFixed(2);
+    }
+
+    setProdForm(prev => ({
+      ...prev,
+      price: nextPriceStr,
+      old: nextOld,
+      discountPct: nextPct,
+      offer: prev.offer || (Number(nextPct) > 0)
+    }));
+  }
+
+  function handleOldPriceFieldChange(nextOldStr) {
+    const o = parseNumberBR(nextOldStr, NaN);
+    const p = parseNumberBR(prodForm.price, NaN);
+    let nextPct = prodForm.discountPct;
+
+    if (!Number.isNaN(o) && o > 0 && !Number.isNaN(p) && p > 0 && o > p) {
+      nextPct = String(Math.round(((o - p) / o) * 100));
+    } else if (!o || o <= p) {
+      nextPct = '';
+    }
+
+    setProdForm(prev => ({
+      ...prev,
+      old: nextOldStr,
+      discountPct: nextPct,
+      offer: prev.offer || (Number(nextPct) > 0)
+    }));
+  }
+
+  function handleDiscountPctChange(nextPctStr) {
+    const cleanPct = Math.min(95, Math.max(0, parseNumberBR(nextPctStr, 0)));
+    const p = parseNumberBR(prodForm.price, NaN);
+    const o = parseNumberBR(prodForm.old, NaN);
+
+    let nextPrice = prodForm.price;
+    let nextOld = prodForm.old;
+
+    if (cleanPct > 0) {
+      if (!Number.isNaN(o) && o > 0) {
+        nextPrice = (o * (1 - cleanPct / 100)).toFixed(2);
+      } else if (!Number.isNaN(p) && p > 0) {
+        nextOld = (p / (1 - cleanPct / 100)).toFixed(2);
+      }
+    }
+
+    setProdForm(prev => ({
+      ...prev,
+      discountPct: nextPctStr,
+      price: nextPrice,
+      old: nextOld,
+      offer: cleanPct > 0 ? true : prev.offer
+    }));
+  }
 
   function handleLogoutAdmin() {
     setAdmin(false);
@@ -674,45 +916,38 @@ function App() {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = event => {
-      const img = new Image();
-      img.onload = () => {
-        const targetW = 1200;
-        const targetH = 420;
-        const canvas = document.createElement('canvas');
-        canvas.width = targetW;
-        canvas.height = targetH;
-        const ctx = canvas.getContext('2d');
-        const scale = Math.max(targetW / img.width, targetH / img.height);
-        const drawW = img.width * scale;
-        const drawH = img.height * scale;
-        const dx = (targetW - drawW) / 2;
-        const dy = (targetH - drawH) / 2;
-        ctx.drawImage(img, dx, dy, drawW, drawH);
-        setSlidePreviewImg(canvas.toDataURL('image/jpeg', 0.85));
-      };
-      img.src = event.target.result;
+      setRawSlideImg(String(event.target?.result || ''));
+      setSlideZoom(1);
+      setSlideOffsetX(0);
+      setSlideOffsetY(0);
     };
     reader.readAsDataURL(file);
+    e.target.value = '';
   }
 
   function handleSaveSlide(e) {
     e.preventDefault();
     if (!editingSlide) return;
-    const f = new FormData(e.currentTarget);
+    const presetKey = SLIDE_SIZE_PRESETS[slideForm.slideSize]
+      ? slideForm.slideSize
+      : '1200x420';
     const updatedSlide = {
       ...editingSlide,
-      eyebrow: String(f.get('eyebrow') || '').trim(),
-      title: String(f.get('title') || '').trim(),
-      subtitle: String(f.get('subtitle') || '').trim(),
-      buttonText: String(f.get('buttonText') || 'Explorar produtos').trim(),
-      targetCategory: String(f.get('targetCategory') || 'Todos'),
-      onlyOffers: f.get('onlyOffers') === 'on',
-      bgColor: String(f.get('bgColor') || '#4c125d'),
-      emoji: String(f.get('emoji') || '🛍️').trim(),
-      image: slidePreviewImg
+      eyebrow: String(slideForm.eyebrow || '').trim(),
+      title: String(slideForm.title || '').trim(),
+      subtitle: String(slideForm.subtitle || '').trim(),
+      buttonText: String(slideForm.buttonText || 'Explorar produtos').trim(),
+      targetCategory: String(slideForm.targetCategory || 'Todos'),
+      onlyOffers: Boolean(slideForm.onlyOffers),
+      bgColor: String(slideForm.bgColor || '#4c125d'),
+      emoji: String(slideForm.emoji || '🛍️').trim(),
+      slideSize: presetKey,
+      fitMode: slideForm.fitMode === 'contain' ? 'contain' : 'cover',
+      image: slidePreviewImg || rawSlideImg || ''
     };
     setSlides(prev => prev.map(s => (s.id === updatedSlide.id ? updatedSlide : s)));
     setEditingSlide(null);
+    setRawSlideImg('');
     setSlidePreviewImg('');
     say(`Slide ${updatedSlide.id} atualizado com sucesso!`);
   }
@@ -730,6 +965,7 @@ function App() {
       'Categoria',
       'Preco',
       'Preco Anterior',
+      'Desconto %',
       'Estoque',
       'Valor Total Estoque',
       'Tamanho Foto',
@@ -742,22 +978,26 @@ function App() {
     ];
     const rows = [
       headers,
-      ...products.map(p => [
-        p.id,
-        p.name,
-        p.category,
-        Number(p.price || 0).toFixed(2).replace('.', ','),
-        p.old ? Number(p.old).toFixed(2).replace('.', ',') : '',
-        Number(p.stock || 0),
-        (Number(p.price || 0) * Number(p.stock || 0)).toFixed(2).replace('.', ','),
-        PHOTO_SIZE_PRESETS[p.photoSize] ? p.photoSize : '800x600',
-        p.fitMode === 'contain' ? 'inteira' : 'preencher',
-        (p.colors || []).join(', '),
-        (p.sizes || []).join(', '),
-        p.emoji || '🛍️',
-        p.offer ? 'Sim' : 'Não',
-        p.description || ''
-      ])
+      ...products.map(p => {
+        const pct = calcDiscountPercent(p.price, p.old) || Number(p.discountPct || 0);
+        return [
+          p.id,
+          p.name,
+          p.category,
+          Number(p.price || 0).toFixed(2).replace('.', ','),
+          p.old ? Number(p.old).toFixed(2).replace('.', ',') : '',
+          pct > 0 ? `${pct}%` : '',
+          Number(p.stock || 0),
+          (Number(p.price || 0) * Number(p.stock || 0)).toFixed(2).replace('.', ','),
+          PHOTO_SIZE_PRESETS[p.photoSize] ? p.photoSize : '800x600',
+          p.fitMode === 'contain' ? 'inteira' : 'preencher',
+          (p.colors || []).join(', '),
+          (p.sizes || []).join(', '),
+          p.emoji || '🛍️',
+          p.offer ? 'Sim' : 'Não',
+          p.description || ''
+        ];
+      })
     ];
     downloadExcelCsv(`produtos-moda-magazine-${getLocalISODate()}.csv`, rows);
     say(`Exportados ${products.length} produtos para Excel!`);
@@ -770,6 +1010,7 @@ function App() {
       'Categoria',
       'Preco',
       'Preco Anterior',
+      'Desconto %',
       'Estoque',
       'Tamanho Foto',
       'Ajuste Foto',
@@ -785,6 +1026,7 @@ function App() {
       'Moda masculina',
       '119,90',
       '149,90',
+      '20%',
       '15',
       '800x600',
       'preencher',
@@ -795,7 +1037,7 @@ function App() {
       'Calça jeans masculina com elastano.'
     ];
     downloadExcelCsv('modelo-cadastro-produtos-excel.csv', [headers, exampleRow]);
-    say('Planilha modelo com tamanho e ajuste de foto baixada!');
+    say('Planilha modelo com desconto %, tamanho e ajuste de foto baixada!');
   }
 
   function handleImportExcelFile(e) {
@@ -829,14 +1071,15 @@ function App() {
         const idxCategory = colIdx(['categoria', 'category'], 2);
         const idxPrice = colIdx(['preco', 'preço', 'valor', 'price'], 3);
         const idxOld = colIdx(['preco anterior', 'preço anterior', 'de', 'old'], 4);
-        const idxStock = colIdx(['estoque', 'qtd', 'quantidade', 'stock'], 5);
-        const idxPhotoSize = colIdx(['tamanho foto', 'tamanho da foto', 'dimensao foto', 'photo size'], 6);
-        const idxFitMode = colIdx(['ajuste foto', 'ajuste da foto', 'enquadramento', 'fit'], 7);
-        const idxColors = colIdx(['cores', 'cor', 'colors'], 8);
-        const idxSizes = colIdx(['tamanhos', 'tamanho', 'sizes'], 9);
-        const idxEmoji = colIdx(['emoji'], 10);
-        const idxOffer = colIdx(['oferta', 'promocao', 'promoção', 'offer'], 11);
-        const idxDesc = colIdx(['descricao', 'descrição', 'obs', 'description'], 12);
+        const idxDiscount = colIdx(['desconto %', 'desconto', 'off', 'percentual'], 5);
+        const idxStock = colIdx(['estoque', 'qtd', 'quantidade', 'stock'], 6);
+        const idxPhotoSize = colIdx(['tamanho foto', 'tamanho da foto', 'dimensao foto', 'photo size'], 7);
+        const idxFitMode = colIdx(['ajuste foto', 'ajuste da foto', 'enquadramento', 'fit'], 8);
+        const idxColors = colIdx(['cores', 'cor', 'colors'], 9);
+        const idxSizes = colIdx(['tamanhos', 'tamanho', 'sizes'], 10);
+        const idxEmoji = colIdx(['emoji'], 11);
+        const idxOffer = colIdx(['oferta', 'promocao', 'promoção', 'offer'], 12);
+        const idxDesc = colIdx(['descricao', 'descrição', 'obs', 'description'], 13);
 
         let addedCount = 0;
         let updatedCount = 0;
@@ -867,12 +1110,27 @@ function App() {
               ? 'cover'
               : (existing?.fitMode || 'cover');
 
+          let priceVal = parseNumberBR(cols[idxPrice], existing?.price ?? 0);
+          let oldVal = parseNumberBR(cols[idxOld], existing?.old ?? 0);
+          const pctRaw = parseNumberBR(cols[idxDiscount], NaN);
+
+          if (!Number.isNaN(pctRaw) && pctRaw > 0 && pctRaw < 100) {
+            if (oldVal > 0 && (!cols[idxPrice] || String(cols[idxPrice]).trim() === '')) {
+              priceVal = Number((oldVal * (1 - pctRaw / 100)).toFixed(2));
+            } else if (priceVal > 0 && (!cols[idxOld] || String(cols[idxOld]).trim() === '')) {
+              oldVal = Number((priceVal / (1 - pctRaw / 100)).toFixed(2));
+            }
+          }
+
+          const finalPct = calcDiscountPercent(priceVal, oldVal) || (!Number.isNaN(pctRaw) ? Math.round(pctRaw) : 0);
+
           const productObj = {
             id: existing ? existing.id : Date.now() + i,
             name,
             category: String(cols[idxCategory] || existing?.category || 'Moda masculina').trim(),
-            price: parseNumberBR(cols[idxPrice], existing?.price ?? 0),
-            old: parseNumberBR(cols[idxOld], existing?.old ?? 0),
+            price: priceVal,
+            old: oldVal,
+            discountPct: finalPct,
             stock: Math.max(0, Math.round(parseNumberBR(cols[idxStock], existing?.stock ?? 0))),
             photoSize: validPhotoSize,
             fitMode: validFitMode,
@@ -886,7 +1144,7 @@ function App() {
             image: existing?.image || '',
             offer: cols[idxOffer] !== undefined && String(cols[idxOffer]).trim() !== ''
               ? parseBooleanBR(cols[idxOffer])
-              : Boolean(existing?.offer),
+              : (finalPct > 0 || Boolean(existing?.offer)),
             description: String(cols[idxDesc] || existing?.description || '').trim()
           };
 
@@ -990,28 +1248,44 @@ function App() {
       setEditOffsetY(0);
     };
     reader.readAsDataURL(file);
+    e.target.value = '';
   }
 
   function handleSaveProduct(e) {
     e.preventDefault();
-    const f = new FormData(e.currentTarget);
+    const priceNum = Number(parseNumberBR(prodForm.price, 0).toFixed(2));
+    let oldNum = Number(parseNumberBR(prodForm.old, 0).toFixed(2));
+    const pctInput = Math.min(95, Math.max(0, parseNumberBR(prodForm.discountPct, 0)));
+
+    if (pctInput > 0) {
+      if (oldNum > 0 && (!prodForm.price || Number(prodForm.price) <= 0)) {
+        // já tratado
+      } else if (priceNum > 0 && oldNum <= priceNum) {
+        oldNum = Number((priceNum / (1 - pctInput / 100)).toFixed(2));
+      }
+    }
+
+    const finalPct = calcDiscountPercent(priceNum, oldNum) || (pctInput > 0 ? Math.round(pctInput) : 0);
+
     const d = {
-      id: editing.id || Date.now(),
-      name: String(f.get('name') || '').trim(),
-      category: String(f.get('category') || 'Moda masculina'),
-      price: Number(f.get('price') || 0),
-      old: Number(f.get('old') || 0),
-      colors: String(f.get('colors') || '').split(',').map(s => s.trim()).filter(Boolean),
-      sizes: String(f.get('sizes') || '').split(',').map(s => s.trim()).filter(Boolean),
-      stock: Number(f.get('stock') || 0),
-      description: String(f.get('description') || '').trim(),
-      emoji: String(f.get('emoji') || '🛍️').trim(),
-      image: previewImg,
+      id: editing?.id || Date.now(),
+      name: String(prodForm.name || '').trim(),
+      category: String(prodForm.category || 'Moda masculina'),
+      price: priceNum,
+      old: oldNum,
+      discountPct: finalPct,
+      colors: String(prodForm.colors || '').split(',').map(s => s.trim()).filter(Boolean),
+      sizes: String(prodForm.sizes || '').split(',').map(s => s.trim()).filter(Boolean),
+      stock: Math.max(0, Math.round(parseNumberBR(prodForm.stock, 0))),
+      description: String(prodForm.description || '').trim(),
+      emoji: String(prodForm.emoji || '🛍️').trim(),
+      image: previewImg || rawUploadedImg || '',
       fitMode: editFitMode,
       photoSize: editPhotoSize,
-      offer: f.get('offer') === 'on'
+      offer: Boolean(prodForm.offer) || finalPct > 0
     };
-    setProducts(p => (editing.id ? p.map(x => (x.id === d.id ? d : x)) : [d, ...p]));
+
+    setProducts(p => (editing?.id ? p.map(x => (x.id === d.id ? d : x)) : [d, ...p]));
     setEditing(null);
     setPreviewImg('');
     setRawUploadedImg('');
@@ -1056,7 +1330,6 @@ function App() {
       history: [{ at: nowStr, status: initialStatus }]
     };
 
-    // Abate estoque dos produtos comprados
     setProducts(prev =>
       prev.map(p => {
         const bought = cart
@@ -1161,6 +1434,8 @@ function App() {
   }
 
   const activeSlide = slides[currentSlide] || slides[0];
+  const activeSlidePreset = SLIDE_SIZE_PRESETS[activeSlide?.slideSize] || SLIDE_SIZE_PRESETS['1200x420'];
+  const activeSlideAspect = `${activeSlidePreset.width} / ${activeSlidePreset.height}`;
 
   return (
     <>
@@ -1392,14 +1667,18 @@ function App() {
             onMouseLeave={() => setSlidePaused(false)}
             style={{
               position: 'relative',
-              minHeight: 'clamp(280px, 36vw, 410px)',
-              padding: 'clamp(24px, 5vw, 52px)',
+              minHeight: 'clamp(260px, 34vw, 430px)',
+              aspectRatio: activeSlide.image ? activeSlideAspect : undefined,
+              maxHeight: 460,
+              width: '100%',
+              padding: 'clamp(22px, 4.5vw, 48px)',
               gap: 'clamp(16px, 4vw, 36px)',
               backgroundColor: activeSlide.bgColor || '#4c125d',
               backgroundImage: activeSlide.image
-                ? `linear-gradient(90deg, rgba(28, 8, 38, 0.86) 0%, rgba(44, 12, 58, 0.58) 55%, rgba(44, 12, 58, 0.25) 100%), url(${activeSlide.image})`
+                ? `linear-gradient(90deg, rgba(24, 6, 34, 0.84) 0%, rgba(44, 12, 58, 0.52) 55%, rgba(44, 12, 58, 0.22) 100%), url(${activeSlide.image})`
                 : undefined,
-              backgroundSize: 'cover',
+              backgroundSize: activeSlide.fitMode === 'contain' ? 'contain' : 'cover',
+              backgroundRepeat: 'no-repeat',
               backgroundPosition: 'center',
               transition: 'background-color 0.45s ease'
             }}
@@ -1586,70 +1865,77 @@ function App() {
                 gap: 'clamp(12px, 2vw, 20px)'
               }}
             >
-              {filtered.map(p => (
-                <article
-                  className="product"
-                  key={p.id}
-                  style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}
-                >
-                  <div style={{ position: 'relative', aspectRatio: '4 / 3', width: '100%', overflow: 'hidden', borderRadius: 12 }}>
-                    <button
-                      type="button"
-                      className="product-image"
-                      onClick={() => setSelected(p)}
-                      style={{ width: '100%', height: '100%', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                    >
-                      <ProductVisual item={p} className="product-emoji" />
-                      {p.offer && <b className="sale">OFERTA</b>}
-                    </button>
-                    <button
-                      type="button"
-                      title="Ampliar imagem"
-                      onClick={() => { setZoomItem(p); setZoomLevel(1); }}
-                      style={{
-                        position: 'absolute',
-                        right: 8,
-                        bottom: 8,
-                        background: 'rgba(255,255,255,0.92)',
-                        border: '1px solid #ddd',
-                        borderRadius: 8,
-                        padding: '5px 7px',
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4,
-                        fontSize: 11,
-                        fontWeight: 600,
-                        color: '#333'
-                      }}
-                    >
-                      <ZoomIn size={14} /> Zoom
-                    </button>
-                  </div>
-                  <div className="product-info" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-                    <small>{p.category}</small>
-                    <h3>{p.name}</h3>
-                    <p>{p.description}</p>
-                    <div className="price" style={{ marginTop: 'auto' }}>
-                      {money(p.price)} {p.old > 0 && <del>{money(p.old)}</del>}
+              {filtered.map(p => {
+                const discountPct = calcDiscountPercent(p.price, p.old) || Number(p.discountPct || 0);
+                return (
+                  <article
+                    className="product"
+                    key={p.id}
+                    style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}
+                  >
+                    <div style={{ position: 'relative', aspectRatio: '4 / 3', width: '100%', overflow: 'hidden', borderRadius: 12 }}>
+                      <button
+                        type="button"
+                        className="product-image"
+                        onClick={() => setSelected(p)}
+                        style={{ width: '100%', height: '100%', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                      >
+                        <ProductVisual item={p} className="product-emoji" />
+                        {(p.offer || discountPct > 0) && (
+                          <b className="sale">
+                            {discountPct > 0 ? `-${discountPct}% OFF` : 'OFERTA'}
+                          </b>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        title="Ampliar imagem"
+                        onClick={() => { setZoomItem(p); setZoomLevel(1); }}
+                        style={{
+                          position: 'absolute',
+                          right: 8,
+                          bottom: 8,
+                          background: 'rgba(255,255,255,0.92)',
+                          border: '1px solid #ddd',
+                          borderRadius: 8,
+                          padding: '5px 7px',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: '#333'
+                        }}
+                      >
+                        <ZoomIn size={14} /> Zoom
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      className="add-btn"
-                      onClick={() => setSelected(p)}
-                      disabled={p.stock <= 0}
-                    >
-                      {p.stock > 0 ? (
-                        <>
-                          Ver opções <Plus size={16} />
-                        </>
-                      ) : (
-                        'Esgotado'
-                      )}
-                    </button>
-                  </div>
-                </article>
-              ))}
+                    <div className="product-info" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+                      <small>{p.category}</small>
+                      <h3>{p.name}</h3>
+                      <p>{p.description}</p>
+                      <div className="price" style={{ marginTop: 'auto' }}>
+                        {money(p.price)} {p.old > 0 && <del>{money(p.old)}</del>}
+                      </div>
+                      <button
+                        type="button"
+                        className="add-btn"
+                        onClick={() => setSelected(p)}
+                        disabled={p.stock <= 0}
+                      >
+                        {p.stock > 0 ? (
+                          <>
+                            Ver opções <Plus size={16} />
+                          </>
+                        ) : (
+                          'Esgotado'
+                        )}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
             {!filtered.length && <p className="empty">Nenhum produto encontrado para essa busca.</p>}
           </main>
@@ -1912,7 +2198,6 @@ function App() {
 
             {adminSection === 'overview' && (
               <>
-                {/* RESUMO DE VENDAS E VALOR TOTAL DO ESTOQUE */}
                 <div className="stats" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))' }}>
                   <div>
                     <TrendingUp size={18} />
@@ -1941,7 +2226,6 @@ function App() {
                   </div>
                 </div>
 
-                {/* FILTRO DE VENDAS POR DIA, MÊS, ANO E STATUS */}
                 <div
                   style={{
                     background: '#fff',
@@ -2032,7 +2316,6 @@ function App() {
                   </div>
                 </div>
 
-                {/* HISTÓRICO DE VENDAS E EDIÇÃO DE PAGAMENTOS */}
                 <h3 className="orders-title">
                   Pedidos no período ({filteredOrders.length})
                 </h3>
@@ -2101,7 +2384,6 @@ function App() {
                 ))}
                 {!filteredOrders.length && <p className="empty">Nenhum pedido encontrado nesse filtro.</p>}
 
-                {/* REGISTRO DE PEDIDOS EXCLUÍDOS */}
                 {deletedOrders.length > 0 && (
                   <div style={{ marginTop: 24 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -2165,22 +2447,30 @@ function App() {
                   />
                 </div>
                 <div className="admin-list">
-                  {filteredAdminProducts.map(p => (
-                    <div className="admin-row" key={p.id} style={{ flexWrap: 'wrap', gap: 10 }}>
-                      <span className="row-emoji" style={{ width: 42, height: 42, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderRadius: 8 }}>
-                        <ProductVisual item={p} />
-                      </span>
-                      <div className="row-name" style={{ flex: '1 1 180px', minWidth: 0 }}>
-                        <strong>{p.name}</strong>
-                        <small>
-                          {p.category} • {p.stock} un. • Total: <b>{money(Number(p.price || 0) * Number(p.stock || 0))}</b> • Foto: {PHOTO_SIZE_PRESETS[p.photoSize] ? p.photoSize : '800x600'} ({p.fitMode === 'contain' ? 'inteira' : 'preencher'})
-                        </small>
+                  {filteredAdminProducts.map(p => {
+                    const pct = calcDiscountPercent(p.price, p.old) || Number(p.discountPct || 0);
+                    return (
+                      <div className="admin-row" key={p.id} style={{ flexWrap: 'wrap', gap: 10 }}>
+                        <span className="row-emoji" style={{ width: 42, height: 42, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderRadius: 8 }}>
+                          <ProductVisual item={p} />
+                        </span>
+                        <div className="row-name" style={{ flex: '1 1 180px', minWidth: 0 }}>
+                          <strong>
+                            {p.name}{' '}
+                            {pct > 0 && (
+                              <span style={{ color: '#65157d', fontSize: 11 }}>(-{pct}% OFF)</span>
+                            )}
+                          </strong>
+                          <small>
+                            {p.category} • {p.stock} un. • Total: <b>{money(Number(p.price || 0) * Number(p.stock || 0))}</b> • Foto: {PHOTO_SIZE_PRESETS[p.photoSize] ? p.photoSize : '800x600'} ({p.fitMode === 'contain' ? 'inteira' : 'preencher'})
+                          </small>
+                        </div>
+                        <b>{money(p.price)}</b>
+                        <button type="button" onClick={() => setEditing(p)}>Editar</button>
+                        <button type="button" className="danger" onClick={() => setProducts(products.filter(x => x.id !== p.id))}>Excluir</button>
                       </div>
-                      <b>{money(p.price)}</b>
-                      <button type="button" onClick={() => setEditing(p)}>Editar</button>
-                      <button type="button" className="danger" onClick={() => setProducts(products.filter(x => x.id !== p.id))}>Excluir</button>
-                    </div>
-                  ))}
+                    );
+                  })}
                   {!filteredAdminProducts.length && (
                     <p className="empty">Nenhum produto encontrado.</p>
                   )}
@@ -2192,7 +2482,7 @@ function App() {
               <>
                 <div className="table-head">
                   <h3>Carrossel da vitrine (3 slides)</h3>
-                  <span>Clique em editar para alterar texto, fundo ou imagem de cada slide</span>
+                  <span>Tamanho, ajuste e posição sem conflito entre slides e fotos</span>
                 </div>
                 <div className="admin-list">
                   {slides.map((s, idx) => (
@@ -2200,12 +2490,13 @@ function App() {
                       <span
                         className="row-emoji"
                         style={{
-                          width: 54,
+                          width: 68,
                           height: 40,
                           borderRadius: 8,
                           backgroundColor: s.bgColor || '#4c125d',
                           backgroundImage: s.image ? `url(${s.image})` : undefined,
-                          backgroundSize: 'cover',
+                          backgroundSize: s.fitMode === 'contain' ? 'contain' : 'cover',
+                          backgroundRepeat: 'no-repeat',
                           backgroundPosition: 'center',
                           display: 'inline-flex',
                           alignItems: 'center',
@@ -2217,7 +2508,9 @@ function App() {
                       </span>
                       <div className="row-name" style={{ flex: '1 1 200px', minWidth: 0 }}>
                         <strong>Slide {idx + 1}: {s.title}</strong>
-                        <small>{s.eyebrow} • Botão: "{s.buttonText}" ({s.onlyOffers ? 'Só Ofertas' : s.targetCategory})</small>
+                        <small>
+                          Tamanho: {s.slideSize || '1200x420'} ({s.fitMode === 'contain' ? 'inteira' : 'preencher'}) • Botão: "{s.buttonText}"
+                        </small>
                       </div>
                       <button type="button" onClick={() => setEditingSlide(s)}>Editar slide</button>
                     </div>
@@ -2229,69 +2522,211 @@ function App() {
         </div>
       )}
 
-      {/* MODAL EDITAR SLIDE DO CARROSSEL */}
+      {/* MODAL EDITAR SLIDE DO CARROSSEL (COM TAMANHO, AJUSTE E POSIÇÃO) */}
       {editingSlide && (
         <div className="modal-bg" onClick={() => setEditingSlide(null)}>
-          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 500, width: '94vw' }}>
+          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 540, width: '94vw' }}>
             <button type="button" className="close" onClick={() => setEditingSlide(null)}><X /></button>
             <h2>Editar Slide {editingSlide.id}</h2>
             <form className="form" onSubmit={handleSaveSlide}>
               <label>
                 Etiqueta superior
-                <input name="eyebrow" required defaultValue={editingSlide.eyebrow} />
+                <input
+                  required
+                  value={slideForm.eyebrow}
+                  onChange={e => setSlideForm({ ...slideForm, eyebrow: e.target.value })}
+                />
               </label>
               <label>
                 Título principal
-                <input name="title" required defaultValue={editingSlide.title} />
+                <input
+                  required
+                  value={slideForm.title}
+                  onChange={e => setSlideForm({ ...slideForm, title: e.target.value })}
+                />
               </label>
               <label>
                 Subtítulo
-                <input name="subtitle" required defaultValue={editingSlide.subtitle} />
+                <input
+                  required
+                  value={slideForm.subtitle}
+                  onChange={e => setSlideForm({ ...slideForm, subtitle: e.target.value })}
+                />
               </label>
               <div className="two">
                 <label>
                   Texto do botão
-                  <input name="buttonText" required defaultValue={editingSlide.buttonText} />
+                  <input
+                    required
+                    value={slideForm.buttonText}
+                    onChange={e => setSlideForm({ ...slideForm, buttonText: e.target.value })}
+                  />
                 </label>
                 <label>
                   Emoji destaque
-                  <input name="emoji" defaultValue={editingSlide.emoji} />
+                  <input
+                    value={slideForm.emoji}
+                    onChange={e => setSlideForm({ ...slideForm, emoji: e.target.value })}
+                  />
                 </label>
               </div>
               <div className="two">
                 <label>
                   Categoria ao clicar
-                  <select name="targetCategory" defaultValue={editingSlide.targetCategory}>
+                  <select
+                    value={slideForm.targetCategory}
+                    onChange={e => setSlideForm({ ...slideForm, targetCategory: e.target.value })}
+                  >
                     {categories.map(c => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </label>
                 <label>
                   Cor de fundo
-                  <input name="bgColor" type="color" defaultValue={editingSlide.bgColor || '#4c125d'} style={{ height: 42, padding: 4 }} />
+                  <input
+                    type="color"
+                    value={slideForm.bgColor || '#4c125d'}
+                    onChange={e => setSlideForm({ ...slideForm, bgColor: e.target.value })}
+                    style={{ height: 42, padding: 4 }}
+                  />
                 </label>
               </div>
               <label className="check">
-                <input name="onlyOffers" type="checkbox" defaultChecked={editingSlide.onlyOffers} />
+                <input
+                  type="checkbox"
+                  checked={slideForm.onlyOffers}
+                  onChange={e => setSlideForm({ ...slideForm, onlyOffers: e.target.checked })}
+                />
                 Filtrar apenas produtos em oferta ao clicar
               </label>
-              <label>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <ImagePlus size={15} /> Imagem de fundo do slide (opcional)
-                </span>
-                <input type="file" accept="image/*" onChange={handleSlideImageUpload} />
-              </label>
-              {slidePreviewImg && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <img
-                    src={slidePreviewImg}
-                    alt="Prévia do slide"
-                    style={{ width: 120, height: 52, objectFit: 'cover', borderRadius: 8, border: '1px solid #ddd' }}
-                  />
-                  <button type="button" className="danger" onClick={() => setSlidePreviewImg('')} style={{ padding: '6px 10px', borderRadius: 8 }}>
-                    Remover foto
-                  </button>
+
+              <div
+                style={{
+                  border: '1px dashed #c8b6d6',
+                  borderRadius: 12,
+                  padding: 12,
+                  background: '#faf7fc'
+                }}
+              >
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600 }}>
+                  <ImagePlus size={18} />
+                  <span>{rawSlideImg ? 'Trocar imagem do slide' : 'Adicionar imagem ao slide (qualquer tamanho)'}</span>
+                  <input type="file" accept="image/*" onChange={handleSlideImageUpload} style={{ display: 'none' }} />
+                </label>
+
+                <div className="two" style={{ marginTop: 10 }}>
+                  <label style={{ fontSize: 12 }}>
+                    Tamanho padrão do slide
+                    <select
+                      value={slideForm.slideSize}
+                      onChange={e => setSlideForm({ ...slideForm, slideSize: e.target.value })}
+                    >
+                      {Object.entries(SLIDE_SIZE_PRESETS).map(([key, info]) => (
+                        <option key={key} value={key}>{info.label}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: 12 }}>
+                    Ajuste da imagem no slide
+                    <select
+                      value={slideForm.fitMode}
+                      onChange={e => setSlideForm({ ...slideForm, fitMode: e.target.value })}
+                    >
+                      <option value="cover">Preencher banner (sem bordas)</option>
+                      <option value="contain">Imagem inteira (sem cortar nada)</option>
+                    </select>
+                  </label>
                 </div>
-              )}
+
+                {rawSlideImg && (
+                  <div style={{ marginTop: 10 }}>
+                    <div
+                      style={{
+                        width: '100%',
+                        aspectRatio: `${(SLIDE_SIZE_PRESETS[slideForm.slideSize] || SLIDE_SIZE_PRESETS['1200x420']).width} / ${(SLIDE_SIZE_PRESETS[slideForm.slideSize] || SLIDE_SIZE_PRESETS['1200x420']).height}`,
+                        maxHeight: 190,
+                        borderRadius: 10,
+                        overflow: 'hidden',
+                        border: '1px solid #ddd',
+                        backgroundColor: slideForm.bgColor || '#4c125d'
+                      }}
+                    >
+                      <img
+                        src={slidePreviewImg || rawSlideImg}
+                        alt="Prévia do slide"
+                        style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                      />
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
+                      <Crop size={15} />
+                      <span style={{ fontSize: 12, fontWeight: 600 }}>Zoom ({Math.round(slideZoom * 100)}%):</span>
+                      <input
+                        type="range"
+                        min="0.6"
+                        max="2.2"
+                        step="0.05"
+                        value={slideZoom}
+                        onChange={e => setSlideZoom(Number(e.target.value))}
+                        style={{ flex: 1 }}
+                      />
+                    </div>
+
+                    <div className="two" style={{ marginTop: 8 }}>
+                      <label style={{ fontSize: 12 }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <Move size={13} /> Posição Horizontal ({slideOffsetX}%)
+                        </span>
+                        <input
+                          type="range"
+                          min="-100"
+                          max="100"
+                          step="5"
+                          value={slideOffsetX}
+                          onChange={e => setSlideOffsetX(Number(e.target.value))}
+                        />
+                      </label>
+
+                      <label style={{ fontSize: 12 }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <Move size={13} /> Posição Vertical ({slideOffsetY}%)
+                        </span>
+                        <input
+                          type="range"
+                          min="-100"
+                          max="100"
+                          step="5"
+                          value={slideOffsetY}
+                          onChange={e => setSlideOffsetY(Number(e.target.value))}
+                        />
+                      </label>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                      <button
+                        type="button"
+                        className="chip"
+                        onClick={() => {
+                          setSlideZoom(1);
+                          setSlideOffsetX(0);
+                          setSlideOffsetY(0);
+                        }}
+                      >
+                        <RotateCcw size={13} style={{ marginRight: 4, verticalAlign: 'middle' }} /> Centralizar slide
+                      </button>
+                      <button
+                        type="button"
+                        className="danger"
+                        onClick={() => { setRawSlideImg(''); setSlidePreviewImg(''); }}
+                        style={{ padding: '6px 10px', borderRadius: 8 }}
+                      >
+                        Remover foto
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <button type="submit" className="primary">Salvar slide</button>
             </form>
           </div>
@@ -2351,7 +2786,7 @@ function App() {
         </div>
       )}
 
-      {/* MODAL DETALHES DO PRODUTO COM SELEÇÃO DE QUANTIDADE E SOMA AUTOMÁTICA */}
+      {/* MODAL DETALHES DO PRODUTO */}
       {selected && (
         <div className="modal-bg" onClick={() => setSelected(null)}>
           <form
@@ -2396,7 +2831,11 @@ function App() {
             <h2>{selected.name}</h2>
             <p>{selected.description}</p>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 8 }}>
-              <div className="price">{money(selected.price)} <small style={{ fontWeight: 400, color: '#666' }}>/ unidade</small></div>
+              <div className="price">
+                {money(selected.price)}{' '}
+                {selected.old > 0 && <del>{money(selected.old)}</del>}{' '}
+                <small style={{ fontWeight: 400, color: '#666' }}>/ unidade</small>
+              </div>
               <small style={{ color: selected.stock > 0 ? '#166534' : '#b91c1c', fontWeight: 600 }}>
                 {selected.stock > 0 ? `${selected.stock} disponíveis em estoque` : 'Sem estoque'}
               </small>
@@ -2511,27 +2950,108 @@ function App() {
         </div>
       )}
 
-      {/* MODAL CADASTRO / EDIÇÃO DE PRODUTO COM TAMANHO E POSIÇÃO DA FOTO */}
+      {/* MODAL CADASTRO / EDIÇÃO DE PRODUTO COM DESCONTO %, TAMANHO E POSIÇÃO DA FOTO */}
       {editing && (
         <div className="modal-bg" onClick={() => setEditing(null)}>
-          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 540, width: '94vw' }}>
+          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 550, width: '94vw' }}>
             <button type="button" className="close" onClick={() => setEditing(null)}><X /></button>
             <h2>{editing.id ? 'Editar produto' : 'Novo produto'}</h2>
             <form className="form" onSubmit={handleSaveProduct}>
-              <label>Nome<input name="name" required defaultValue={editing.name} /></label>
+              <label>
+                Nome
+                <input
+                  required
+                  value={prodForm.name}
+                  onChange={e => setProdForm({ ...prodForm, name: e.target.value })}
+                />
+              </label>
+
               <div className="two">
-                <label>Categoria<select name="category" defaultValue={editing.category}>{categories.slice(1).map(c => <option key={c}>{c}</option>)}</select></label>
-                <label>Estoque<input name="stock" type="number" required defaultValue={editing.stock ?? 10} /></label>
+                <label>
+                  Categoria
+                  <select
+                    value={prodForm.category}
+                    onChange={e => setProdForm({ ...prodForm, category: e.target.value })}
+                  >
+                    {categories.slice(1).map(c => <option key={c}>{c}</option>)}
+                  </select>
+                </label>
+                <label>
+                  Estoque
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    value={prodForm.stock}
+                    onChange={e => setProdForm({ ...prodForm, stock: e.target.value })}
+                  />
+                </label>
               </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 10 }}>
+                <label>
+                  Preço atual (R$)
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    value={prodForm.price}
+                    onChange={e => handlePriceFieldChange(e.target.value)}
+                  />
+                </label>
+
+                <label>
+                  Preço anterior / De (R$)
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={prodForm.old}
+                    onChange={e => handleOldPriceFieldChange(e.target.value)}
+                  />
+                </label>
+
+                <label>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <Percent size={13} /> Desconto (%)
+                  </span>
+                  <input
+                    type="number"
+                    step="1"
+                    min="0"
+                    max="95"
+                    placeholder="Ex.: 20"
+                    value={prodForm.discountPct}
+                    onChange={e => handleDiscountPctChange(e.target.value)}
+                  />
+                </label>
+              </div>
+
               <div className="two">
-                <label>Preço<input name="price" type="number" step="0.01" required defaultValue={editing.price} /></label>
-                <label>Preço anterior<input name="old" type="number" step="0.01" defaultValue={editing.old} /></label>
+                <label>
+                  Cores (vírgula)
+                  <input
+                    value={prodForm.colors}
+                    onChange={e => setProdForm({ ...prodForm, colors: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Tamanhos (vírgula)
+                  <input
+                    value={prodForm.sizes}
+                    onChange={e => setProdForm({ ...prodForm, sizes: e.target.value })}
+                  />
+                </label>
               </div>
-              <div className="two">
-                <label>Cores (vírgula)<input name="colors" defaultValue={editing.colors?.join(', ') || 'Preto, Branco'} /></label>
-                <label>Tamanhos (vírgula)<input name="sizes" defaultValue={editing.sizes?.join(', ') || 'P, M, G'} /></label>
-              </div>
-              <label>Emoji (usado se não enviar foto)<input name="emoji" defaultValue={editing.emoji || '🛍️'} /></label>
+
+              <label>
+                Emoji (usado se não enviar foto)
+                <input
+                  value={prodForm.emoji}
+                  onChange={e => setProdForm({ ...prodForm, emoji: e.target.value })}
+                />
+              </label>
 
               <div
                 style={{
@@ -2543,7 +3063,7 @@ function App() {
               >
                 <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600 }}>
                   <ImagePlus size={18} />
-                  <span>{rawUploadedImg ? 'Trocar foto do produto' : 'Adicionar foto do produto'}</span>
+                  <span>{rawUploadedImg ? 'Trocar foto do produto' : 'Adicionar foto do produto (qualquer tamanho)'}</span>
                   <input
                     type="file"
                     accept="image/*"
@@ -2552,12 +3072,38 @@ function App() {
                   />
                 </label>
 
+                <div className="two" style={{ marginTop: 10 }}>
+                  <label style={{ fontSize: 12 }}>
+                    Tamanho padrão da foto
+                    <select
+                      value={editPhotoSize}
+                      onChange={e => setEditPhotoSize(e.target.value)}
+                    >
+                      {Object.entries(PHOTO_SIZE_PRESETS).map(([key, info]) => (
+                        <option key={key} value={key}>{info.label}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: 12 }}>
+                    Enquadramento
+                    <select
+                      value={editFitMode}
+                      onChange={e => setEditFitMode(e.target.value)}
+                    >
+                      <option value="cover">Preencher quadro</option>
+                      <option value="contain">Foto inteira (sem corte)</option>
+                    </select>
+                  </label>
+                </div>
+
                 {rawUploadedImg && (
                   <div style={{ marginTop: 10 }}>
                     <div
                       style={{
                         width: '100%',
-                        height: 200,
+                        aspectRatio: `${(PHOTO_SIZE_PRESETS[editPhotoSize] || PHOTO_SIZE_PRESETS['800x600']).width} / ${(PHOTO_SIZE_PRESETS[editPhotoSize] || PHOTO_SIZE_PRESETS['800x600']).height}`,
+                        maxHeight: 200,
                         borderRadius: 10,
                         overflow: 'hidden',
                         border: '1px solid #ddd',
@@ -2575,31 +3121,6 @@ function App() {
                     </div>
 
                     <div style={{ display: 'grid', gap: 10, marginTop: 10 }}>
-                      <div className="two">
-                        <label style={{ fontSize: 12 }}>
-                          Tamanho da foto
-                          <select
-                            value={editPhotoSize}
-                            onChange={e => setEditPhotoSize(e.target.value)}
-                          >
-                            {Object.entries(PHOTO_SIZE_PRESETS).map(([key, info]) => (
-                              <option key={key} value={key}>{info.label}</option>
-                            ))}
-                          </select>
-                        </label>
-
-                        <label style={{ fontSize: 12 }}>
-                          Enquadramento
-                          <select
-                            value={editFitMode}
-                            onChange={e => setEditFitMode(e.target.value)}
-                          >
-                            <option value="cover">Preencher quadro</option>
-                            <option value="contain">Foto inteira (sem corte)</option>
-                          </select>
-                        </label>
-                      </div>
-
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <Crop size={15} />
                         <span style={{ fontSize: 12, fontWeight: 600 }}>Zoom ({Math.round(editZoom * 100)}%):</span>
@@ -2670,8 +3191,22 @@ function App() {
                 )}
               </div>
 
-              <label>Descrição<textarea name="description" rows="2" defaultValue={editing.description} /></label>
-              <label className="check"><input name="offer" type="checkbox" defaultChecked={editing.offer} /> Mostrar como oferta</label>
+              <label>
+                Descrição
+                <textarea
+                  rows="2"
+                  value={prodForm.description}
+                  onChange={e => setProdForm({ ...prodForm, description: e.target.value })}
+                />
+              </label>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={prodForm.offer}
+                  onChange={e => setProdForm({ ...prodForm, offer: e.target.checked })}
+                />
+                Mostrar como oferta
+              </label>
               <button type="submit" className="primary">Salvar produto</button>
             </form>
           </div>
