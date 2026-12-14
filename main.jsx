@@ -342,7 +342,7 @@ function App() {
   const [customWaQuestion, setCustomWaQuestion] = useState('');
   const [botReplyText, setBotReplyText] = useState(FAQ_BOT_ITEMS[0].answer);
 
-  // Estados do Login Admin com número salvo
+  // Estados do Login Admin: envia código para o WhatsApp do número cadastrado e valida no site
   const [adminPhone, setAdminPhone] = useState(() => read('mm_admin_phone', STORE_CONFIG.adminWhatsappDisplay));
   const [otpStep, setOtpStep] = useState('phone');
   const [otpInput, setOtpInput] = useState('');
@@ -509,7 +509,7 @@ function App() {
 
   const total = cart.reduce((s, x) => s + x.price * x.qty, 0);
   const totalCartItems = cart.reduce((s, x) => s + x.qty, 0);
-  const say = t => { setNotice(t); setTimeout(() => setNotice(''), 3600); };
+  const say = t => { setNotice(t); setTimeout(() => setNotice(''), 4000); };
 
   function handleSelectFaq(item) {
     setSelectedFaqId(item.id);
@@ -800,8 +800,8 @@ function App() {
     setCart(c => c.map((x, n) => n === i ? { ...x, qty: Math.max(1, Math.min(x.qty + d, products.find(p => p.id === x.id)?.stock || 99)) } : x));
   }
 
-  // Envio de código de acesso usando o número salvo do administrador
-  function handleSendSavedAdminCode(e) {
+  // Gera o código e abre o WhatsApp do número cadastrado para você receber no celular (sem exibir o código na tela do site)
+  function handleSendCodeToWhatsApp(e) {
     if (e) e.preventDefault();
     const phoneToUse = adminPhone || STORE_CONFIG.adminWhatsappDisplay;
     const normalized = normalizePhone(phoneToUse);
@@ -814,11 +814,14 @@ function App() {
 
     const code = Math.floor(100000 + Math.random() * 900000).toString();
     const expiresAt = Date.now() + 5 * 60 * 1000;
+    const message = `MODA & MAGAZINE - Seu código de acesso administrativo é: ${code} (válido por 5 minutos).`;
+    const waUrl = `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
 
     setGeneratedOtp({ code, expiresAt });
     setOtpStep('code');
     setOtpInput('');
-    say(`Código de acesso gerado para o número salvo (${STORE_CONFIG.adminWhatsappDisplay}): ${code}`);
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
+    say('Código enviado para o WhatsApp do número cadastrado! Digite o código recebido aqui.');
   }
 
   function handleVerifyAdminCode(e) {
@@ -826,7 +829,7 @@ function App() {
     if (!generatedOtp.code) return;
 
     if (Date.now() > generatedOtp.expiresAt) {
-      say('Código expirado. Gere um novo código.');
+      say('Código expirado. Clique em enviar código novamente.');
       setOtpStep('phone');
       return;
     }
@@ -840,7 +843,7 @@ function App() {
       setGeneratedOtp({ code: '', expiresAt: 0 });
       say('Acesso administrativo liberado!');
     } else {
-      say('Código incorreto. Confira o código gerado.');
+      say('Código incorreto. Confira a mensagem recebida no WhatsApp.');
     }
   }
 
@@ -1490,18 +1493,18 @@ function App() {
         </main>
       )}
 
-      {/* LOGIN ADMINISTRATIVO COM NÚMERO SALVO */}
+      {/* LOGIN ADMINISTRATIVO: ENVIA CÓDIGO PARA O WHATSAPP DO CELULAR CADASTRADO E VALIDA NO SITE */}
       {view === 'adminLogin' && (
         <main className="panel narrow" style={{ width: 'min(94%, 480px)', margin: '24px auto', padding: 'clamp(16px, 4vw, 28px)' }}>
           <button className="back" onClick={() => setView('store')}><ArrowLeft size={16} /> Voltar à loja</button>
           <div className="admin-mark"><ShieldCheck size={30} /></div>
           <h2>Área administrativa</h2>
-          <p className="muted">Número de acesso salvo: <b>{adminPhone || STORE_CONFIG.adminWhatsappDisplay}</b>.</p>
+          <p className="muted">Celular cadastrado: <b>{adminPhone || STORE_CONFIG.adminWhatsappDisplay}</b>.</p>
 
           {otpStep === 'phone' ? (
-            <form className="form" onSubmit={handleSendSavedAdminCode}>
+            <form className="form" onSubmit={handleSendCodeToWhatsApp}>
               <label>
-                Número salvo do administrador
+                WhatsApp do celular cadastrado
                 <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                   <Phone size={16} style={{ position: 'absolute', left: 12, color: '#65157d' }} />
                   <input
@@ -1515,25 +1518,21 @@ function App() {
                 </div>
               </label>
               <button
+                type="submit"
                 className="primary"
-                style={{ background: '#65157d', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+                style={{ background: '#16a34a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
               >
-                <KeyRound size={18} /> Enviar código para o número salvo
+                <MessageCircle size={18} /> Enviar código para entrar no WhatsApp
               </button>
             </form>
           ) : (
             <form className="form" onSubmit={handleVerifyAdminCode}>
-              <div style={{ background: '#f5eff8', border: '1px solid #dec9ea', borderRadius: 10, padding: 12 }}>
-                <small style={{ color: '#5b1674', fontWeight: 700, display: 'block' }}>
-                  CÓDIGO ENVIADO PARA {adminPhone}
-                </small>
-                <b style={{ fontSize: 22, letterSpacing: 4, color: '#2d0b3a' }}>
-                  {generatedOtp.code}
-                </b>
-              </div>
+              <p style={{ fontSize: 13, color: '#444', margin: 0 }}>
+                Enviamos o código para o WhatsApp de <b>{adminPhone}</b>. Digite o código recebido no celular:
+              </p>
 
               <label>
-                Digite o código de 6 dígitos
+                Digite o código de 6 dígitos recebido no WhatsApp
                 <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                   <KeyRound size={16} style={{ position: 'absolute', left: 12, color: '#888' }} />
                   <input
@@ -1549,7 +1548,7 @@ function App() {
                 </div>
               </label>
 
-              <button className="primary">Validar e entrar</button>
+              <button type="submit" className="primary">Validar e entrar</button>
 
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6 }}>
                 <button
@@ -1558,15 +1557,15 @@ function App() {
                   onClick={() => { setOtpStep('phone'); setOtpInput(''); }}
                   style={{ fontSize: 13 }}
                 >
-                  Editar número salvo
+                  Alterar número
                 </button>
                 <button
                   type="button"
                   className="text-btn"
-                  onClick={() => handleSendSavedAdminCode()}
+                  onClick={() => handleSendCodeToWhatsApp()}
                   style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 4 }}
                 >
-                  <RefreshCw size={13} /> Novo código
+                  <RefreshCw size={13} /> Enviar código novamente
                 </button>
               </div>
             </form>
@@ -1658,7 +1657,7 @@ function App() {
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
                 <div>
                   <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.4, color: '#22d3ee', textTransform: 'uppercase' }}>
-                    CONTROLE FUTURÍSTICO • {STORE_CONFIG.adminWhatsappDisplay}
+                    CONTROLE FUTURÍSTICO • {adminPhone || STORE_CONFIG.adminWhatsappDisplay}
                   </span>
                   <h2 style={{ margin: '2px 0 0', fontSize: 'clamp(1.15rem, 3.5vw, 1.5rem)', color: '#fff' }}>
                     Painel Administrativo
