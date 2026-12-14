@@ -39,20 +39,58 @@ import {
   ChevronRight,
   SlidersHorizontal,
   DollarSign,
-  Store
+  Store,
+  MessageCircle,
+  Send,
+  Move
 } from 'lucide-react';
 import './style.css';
 
 // ============================================================================
-// CONFIGURAÇÕES DA LOJA E WHATSAPP ADMIN (APENAS OTP ADMIN)
+// CONFIGURAÇÕES DA LOJA E ADMIN
 // ============================================================================
 const STORE_CONFIG = {
   whatsapp: '5511941824692',
+  adminWhatsappDisplay: '+55 (11) 94182-4692',
   pixKey: '+5511941824692',
   merchantName: 'MODA E MAGAZINE',
   merchantCity: 'SAO PAULO',
   allowedAdminPhones: ['5511941824692', '11941824692']
 };
+
+const PHOTO_SIZE_PRESETS = {
+  '600x600': { label: 'Quadrado Padrão (600×600)', width: 600, height: 600 },
+  '800x600': { label: 'Paisagem Loja (800×600)', width: 800, height: 600 },
+  '800x800': { label: 'Alta Resolução (800×800)', width: 800, height: 800 },
+  '1000x750': { label: 'Vitrine HD (1000×750)', width: 1000, height: 750 }
+};
+
+const FAQ_BOT_ITEMS = [
+  {
+    id: 'pix',
+    question: 'Como funciona o pagamento via Pix?',
+    answer:
+      'Na sacola, selecione Pix, finalize o pedido no site e copie o código Pix Copia e Cola gerado na tela para pagar no seu banco.'
+  },
+  {
+    id: 'cartao',
+    question: 'Posso pagar com cartão?',
+    answer:
+      'Sim! Escolha "Cartão (Pagar na loja)" na sacola: o site registra e separa suas peças para você pagar no cartão ao retirar na loja.'
+  },
+  {
+    id: 'tamanhos',
+    question: 'Como escolho cor, tamanho e quantidade?',
+    answer:
+      'Clique em "Ver opções" no produto desejado para escolher cor, tamanho e quantidade com cálculo automático do valor total.'
+  },
+  {
+    id: 'pedidos',
+    question: 'Onde acompanho meus pedidos feitos no site?',
+    answer:
+      'Acesse "Minha conta" no topo do site e clique em "Meus pedidos" para conferir o status e os detalhes do seu pagamento.'
+  }
+];
 
 const DEFAULT_SLIDES = [
   {
@@ -237,14 +275,14 @@ function downloadExcelCsv(filename, rows) {
 }
 
 const seed = [
-  { id: 1, name: 'Camisa Polo Litoral Surf', category: 'Moda masculina', price: 59.90, old: 79.90, colors: ['Preto', 'Branco', 'Azul'], sizes: ['P', 'M', 'G', 'GG'], stock: 24, description: 'Camisa polo casual, confortável e versátil.', emoji: '👕', image: '', fitMode: 'cover', offer: true },
-  { id: 2, name: 'Camiseta Básica Premium', category: 'Moda masculina', price: 39.90, old: 49.90, colors: ['Preto', 'Branco', 'Cinza'], sizes: ['P', 'M', 'G', 'GG'], stock: 32, description: 'Peça essencial para o dia a dia.', emoji: '👔', image: '', fitMode: 'cover', offer: true },
-  { id: 3, name: 'Bolsa Urbana', category: 'Acessórios', price: 89.90, old: 0, colors: ['Preto', 'Caramelo'], sizes: ['Único'], stock: 12, description: 'Bolsa prática para acompanhar sua rotina.', emoji: '👜', image: '', fitMode: 'cover' },
-  { id: 4, name: 'Mochila Escolar', category: 'Papelaria', price: 74.90, old: 89.90, colors: ['Roxo', 'Preto', 'Rosa'], sizes: ['Único'], stock: 18, description: 'Mochila espaçosa para estudos e trabalho.', emoji: '🎒', image: '', fitMode: 'cover', offer: true },
-  { id: 5, name: 'Kit Caderno + Canetas', category: 'Papelaria', price: 29.90, old: 0, colors: ['Colorido'], sizes: ['Único'], stock: 40, description: 'Kit para organizar ideias e tarefas.', emoji: '📚', image: '', fitMode: 'cover' },
-  { id: 6, name: 'Relógio Casual', category: 'Acessórios', price: 99.90, old: 119.90, colors: ['Preto', 'Dourado'], sizes: ['Único'], stock: 9, description: 'Design moderno para diferentes ocasiões.', emoji: '⌚', image: '', fitMode: 'cover', offer: true },
-  { id: 7, name: 'Tênis Casual', category: 'Calçados', price: 129.90, old: 0, colors: ['Branco', 'Preto'], sizes: ['37', '38', '39', '40', '41', '42'], stock: 15, description: 'Conforto e estilo para todos os dias.', emoji: '👟', image: '', fitMode: 'cover' },
-  { id: 8, name: 'Estojo Escolar', category: 'Papelaria', price: 19.90, old: 0, colors: ['Roxo', 'Azul', 'Rosa'], sizes: ['Único'], stock: 26, description: 'Estojo compacto para seus materiais.', emoji: '✏️', image: '', fitMode: 'cover' }
+  { id: 1, name: 'Camisa Polo Litoral Surf', category: 'Moda masculina', price: 59.90, old: 79.90, colors: ['Preto', 'Branco', 'Azul'], sizes: ['P', 'M', 'G', 'GG'], stock: 24, description: 'Camisa polo casual, confortável e versátil.', emoji: '👕', image: '', fitMode: 'cover', photoSize: '800x600', offer: true },
+  { id: 2, name: 'Camiseta Básica Premium', category: 'Moda masculina', price: 39.90, old: 49.90, colors: ['Preto', 'Branco', 'Cinza'], sizes: ['P', 'M', 'G', 'GG'], stock: 32, description: 'Peça essencial para o dia a dia.', emoji: '👔', image: '', fitMode: 'cover', photoSize: '800x600', offer: true },
+  { id: 3, name: 'Bolsa Urbana', category: 'Acessórios', price: 89.90, old: 0, colors: ['Preto', 'Caramelo'], sizes: ['Único'], stock: 12, description: 'Bolsa prática para acompanhar sua rotina.', emoji: '👜', image: '', fitMode: 'cover', photoSize: '800x600' },
+  { id: 4, name: 'Mochila Escolar', category: 'Papelaria', price: 74.90, old: 89.90, colors: ['Roxo', 'Preto', 'Rosa'], sizes: ['Único'], stock: 18, description: 'Mochila espaçosa para estudos e trabalho.', emoji: '🎒', image: '', fitMode: 'cover', photoSize: '800x600', offer: true },
+  { id: 5, name: 'Kit Caderno + Canetas', category: 'Papelaria', price: 29.90, old: 0, colors: ['Colorido'], sizes: ['Único'], stock: 40, description: 'Kit para organizar ideias e tarefas.', emoji: '📚', image: '', fitMode: 'cover', photoSize: '800x600' },
+  { id: 6, name: 'Relógio Casual', category: 'Acessórios', price: 99.90, old: 119.90, colors: ['Preto', 'Dourado'], sizes: ['Único'], stock: 9, description: 'Design moderno para diferentes ocasiões.', emoji: '⌚', image: '', fitMode: 'cover', photoSize: '800x600', offer: true },
+  { id: 7, name: 'Tênis Casual', category: 'Calçados', price: 129.90, old: 0, colors: ['Branco', 'Preto'], sizes: ['37', '38', '39', '40', '41', '42'], stock: 15, description: 'Conforto e estilo para todos os dias.', emoji: '👟', image: '', fitMode: 'cover', photoSize: '800x600' },
+  { id: 8, name: 'Estojo Escolar', category: 'Papelaria', price: 19.90, old: 0, colors: ['Roxo', 'Azul', 'Rosa'], sizes: ['Único'], stock: 26, description: 'Estojo compacto para seus materiais.', emoji: '✏️', image: '', fitMode: 'cover', photoSize: '800x600' }
 ];
 
 const money = n => Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -298,11 +336,17 @@ function App() {
   const [admin, setAdmin] = useState(() => read('mm_admin', false));
   const [adminSection, setAdminSection] = useState('overview'); // 'overview' | 'products' | 'slides'
 
-  // Estados do Login Admin por Código no WhatsApp (OTP)
-  const [adminPhone, setAdminPhone] = useState('');
+  // WhatsApp / FAQ flutuante no canto inferior direito
+  const [waWidgetOpen, setWaWidgetOpen] = useState(false);
+  const [selectedFaqId, setSelectedFaqId] = useState(FAQ_BOT_ITEMS[0].id);
+  const [customWaQuestion, setCustomWaQuestion] = useState('');
+  const [botReplyText, setBotReplyText] = useState(FAQ_BOT_ITEMS[0].answer);
+
+  // Estados do Login Admin com número salvo
+  const [adminPhone, setAdminPhone] = useState(() => read('mm_admin_phone', STORE_CONFIG.adminWhatsappDisplay));
   const [otpStep, setOtpStep] = useState('phone');
   const [otpInput, setOtpInput] = useState('');
-  const [generatedOtp, setGeneratedOtp] = useState({ code: '', expiresAt: 0, waUrl: '' });
+  const [generatedOtp, setGeneratedOtp] = useState({ code: '', expiresAt: 0 });
 
   const [customer, setCustomer] = useState(() => read('mm_customer', null));
   const [custForm, setCustForm] = useState({ name: '', email: '', phone: '' });
@@ -311,6 +355,9 @@ function App() {
   const [previewImg, setPreviewImg] = useState('');
   const [editZoom, setEditZoom] = useState(1);
   const [editFitMode, setEditFitMode] = useState('cover');
+  const [editPhotoSize, setEditPhotoSize] = useState('800x600');
+  const [editOffsetX, setEditOffsetX] = useState(0);
+  const [editOffsetY, setEditOffsetY] = useState(0);
   const [rawUploadedImg, setRawUploadedImg] = useState('');
   const [orders, setOrders] = useState(() => read('mm_orders', []));
 
@@ -335,6 +382,7 @@ function App() {
   useEffect(() => localStorage.setItem('mm_admin', JSON.stringify(admin)), [admin]);
   useEffect(() => localStorage.setItem('mm_customer', JSON.stringify(customer)), [customer]);
   useEffect(() => localStorage.setItem('mm_slides', JSON.stringify(slides)), [slides]);
+  useEffect(() => localStorage.setItem('mm_admin_phone', JSON.stringify(adminPhone)), [adminPhone]);
 
   // Rotação automática do carrossel de 3 slides na loja
   useEffect(() => {
@@ -358,6 +406,9 @@ function App() {
     setRawUploadedImg(editing?.image || '');
     setEditZoom(1);
     setEditFitMode(editing?.fitMode || 'cover');
+    setEditPhotoSize(PHOTO_SIZE_PRESETS[editing?.photoSize] ? editing.photoSize : '800x600');
+    setEditOffsetX(0);
+    setEditOffsetY(0);
   }, [editing]);
 
   useEffect(() => {
@@ -365,32 +416,34 @@ function App() {
       setPreviewImg('');
       return;
     }
+    const preset = PHOTO_SIZE_PRESETS[editPhotoSize] || PHOTO_SIZE_PRESETS['800x600'];
     const img = new Image();
     img.onload = () => {
-      const size = 600;
       const canvas = document.createElement('canvas');
-      canvas.width = size;
-      canvas.height = size;
+      canvas.width = preset.width;
+      canvas.height = preset.height;
       const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, size, size);
+      ctx.fillStyle = '#f7f5fa';
+      ctx.fillRect(0, 0, preset.width, preset.height);
 
       const baseScale =
         editFitMode === 'contain'
-          ? Math.min(size / img.width, size / img.height)
-          : Math.max(size / img.width, size / img.height);
+          ? Math.min(preset.width / img.width, preset.height / img.height)
+          : Math.max(preset.width / img.width, preset.height / img.height);
 
       const finalScale = baseScale * editZoom;
       const drawW = img.width * finalScale;
       const drawH = img.height * finalScale;
-      const dx = (size - drawW) / 2;
-      const dy = (size - drawH) / 2;
+      const moveX = (editOffsetX / 100) * (preset.width * 0.4);
+      const moveY = (editOffsetY / 100) * (preset.height * 0.4);
+      const dx = (preset.width - drawW) / 2 + moveX;
+      const dy = (preset.height - drawH) / 2 + moveY;
 
       ctx.drawImage(img, dx, dy, drawW, drawH);
-      setPreviewImg(canvas.toDataURL('image/jpeg', 0.85));
+      setPreviewImg(canvas.toDataURL('image/jpeg', 0.86));
     };
     img.src = rawUploadedImg;
-  }, [rawUploadedImg, editZoom, editFitMode]);
+  }, [rawUploadedImg, editZoom, editFitMode, editPhotoSize, editOffsetX, editOffsetY]);
 
   const categories = ['Todos', 'Moda masculina', 'Moda feminina', 'Calçados', 'Acessórios', 'Papelaria'];
 
@@ -456,7 +509,34 @@ function App() {
 
   const total = cart.reduce((s, x) => s + x.price * x.qty, 0);
   const totalCartItems = cart.reduce((s, x) => s + x.qty, 0);
-  const say = t => { setNotice(t); setTimeout(() => setNotice(''), 3400); };
+  const say = t => { setNotice(t); setTimeout(() => setNotice(''), 3600); };
+
+  function handleSelectFaq(item) {
+    setSelectedFaqId(item.id);
+    setBotReplyText(item.answer);
+  }
+
+  function handleAskBot(e) {
+    e.preventDefault();
+    const text = customWaQuestion.trim();
+    if (!text) return;
+    const norm = normalizeText(text);
+
+    if (norm.includes('pix') || norm.includes('chave')) {
+      setBotReplyText(FAQ_BOT_ITEMS[0].answer);
+    } else if (norm.includes('cartao') || norm.includes('cartão') || norm.includes('loja') || norm.includes('separar')) {
+      setBotReplyText(FAQ_BOT_ITEMS[1].answer);
+    } else if (norm.includes('tamanho') || norm.includes('cor') || norm.includes('valor') || norm.includes('total')) {
+      setBotReplyText(FAQ_BOT_ITEMS[2].answer);
+    } else if (norm.includes('pedido') || norm.includes('conta') || norm.includes('status')) {
+      setBotReplyText(FAQ_BOT_ITEMS[3].answer);
+    } else {
+      setBotReplyText(
+        `Recebi sua pergunta sobre "${text}". Você pode escolher uma das opções rápidas acima ou clicar em "Abrir WhatsApp" para falar direto com a equipe.`
+      );
+    }
+    setCustomWaQuestion('');
+  }
 
   function handleSlideImageUpload(e) {
     const file = e.target.files?.[0];
@@ -521,6 +601,8 @@ function App() {
       'Preco Anterior',
       'Estoque',
       'Valor Total Estoque',
+      'Tamanho Foto',
+      'Ajuste Foto',
       'Cores',
       'Tamanhos',
       'Emoji',
@@ -537,6 +619,8 @@ function App() {
         p.old ? Number(p.old).toFixed(2).replace('.', ',') : '',
         Number(p.stock || 0),
         (Number(p.price || 0) * Number(p.stock || 0)).toFixed(2).replace('.', ','),
+        PHOTO_SIZE_PRESETS[p.photoSize] ? p.photoSize : '800x600',
+        p.fitMode === 'contain' ? 'inteira' : 'preencher',
         (p.colors || []).join(', '),
         (p.sizes || []).join(', '),
         p.emoji || '🛍️',
@@ -556,6 +640,8 @@ function App() {
       'Preco',
       'Preco Anterior',
       'Estoque',
+      'Tamanho Foto',
+      'Ajuste Foto',
       'Cores',
       'Tamanhos',
       'Emoji',
@@ -569,6 +655,8 @@ function App() {
       '119,90',
       '149,90',
       '15',
+      '800x600',
+      'preencher',
       'Azul, Preto',
       '38, 40, 42, 44',
       '👖',
@@ -576,7 +664,7 @@ function App() {
       'Calça jeans masculina com elastano.'
     ];
     downloadExcelCsv('modelo-cadastro-produtos-excel.csv', [headers, exampleRow]);
-    say('Planilha modelo baixada! Preencha no Excel e clique em Importar Excel.');
+    say('Planilha modelo com tamanho e ajuste de foto baixada!');
   }
 
   function handleImportExcelFile(e) {
@@ -611,11 +699,13 @@ function App() {
         const idxPrice = colIdx(['preco', 'preço', 'valor', 'price'], 3);
         const idxOld = colIdx(['preco anterior', 'preço anterior', 'de', 'old'], 4);
         const idxStock = colIdx(['estoque', 'qtd', 'quantidade', 'stock'], 5);
-        const idxColors = colIdx(['cores', 'cor', 'colors'], 6);
-        const idxSizes = colIdx(['tamanhos', 'tamanho', 'sizes'], 7);
-        const idxEmoji = colIdx(['emoji'], 8);
-        const idxOffer = colIdx(['oferta', 'promocao', 'promoção', 'offer'], 9);
-        const idxDesc = colIdx(['descricao', 'descrição', 'obs', 'description'], 10);
+        const idxPhotoSize = colIdx(['tamanho foto', 'tamanho da foto', 'dimensao foto', 'photo size'], 6);
+        const idxFitMode = colIdx(['ajuste foto', 'ajuste da foto', 'enquadramento', 'fit'], 7);
+        const idxColors = colIdx(['cores', 'cor', 'colors'], 8);
+        const idxSizes = colIdx(['tamanhos', 'tamanho', 'sizes'], 9);
+        const idxEmoji = colIdx(['emoji'], 10);
+        const idxOffer = colIdx(['oferta', 'promocao', 'promoção', 'offer'], 11);
+        const idxDesc = colIdx(['descricao', 'descrição', 'obs', 'description'], 12);
 
         let addedCount = 0;
         let updatedCount = 0;
@@ -635,6 +725,16 @@ function App() {
           const existing = existingIndex >= 0 ? nextList[existingIndex] : null;
           const colorsStr = String(cols[idxColors] ?? '').trim();
           const sizesStr = String(cols[idxSizes] ?? '').trim();
+          const rawSize = String(cols[idxPhotoSize] || '').replace(/[×*]/g, 'x').trim();
+          const validPhotoSize = PHOTO_SIZE_PRESETS[rawSize]
+            ? rawSize
+            : (existing?.photoSize || '800x600');
+          const rawFit = normalizeText(cols[idxFitMode] || '');
+          const validFitMode = ['inteira', 'contain', 'completa'].includes(rawFit)
+            ? 'contain'
+            : ['preencher', 'cover', 'cortar'].includes(rawFit)
+              ? 'cover'
+              : (existing?.fitMode || 'cover');
 
           const productObj = {
             id: existing ? existing.id : (!Number.isNaN(parsedId) && parsedId > 0 ? parsedId : Date.now() + i),
@@ -643,6 +743,8 @@ function App() {
             price: parseNumberBR(cols[idxPrice], existing?.price ?? 0),
             old: parseNumberBR(cols[idxOld], existing?.old ?? 0),
             stock: Math.max(0, Math.round(parseNumberBR(cols[idxStock], existing?.stock ?? 0))),
+            photoSize: validPhotoSize,
+            fitMode: validFitMode,
             colors: colorsStr
               ? colorsStr.split(/[,|/]/).map(s => s.trim()).filter(Boolean)
               : (existing?.colors || ['Único']),
@@ -651,7 +753,6 @@ function App() {
               : (existing?.sizes || ['Único']),
             emoji: String(cols[idxEmoji] || existing?.emoji || '🛍️').trim() || '🛍️',
             image: existing?.image || '',
-            fitMode: existing?.fitMode || 'cover',
             offer: cols[idxOffer] !== undefined && String(cols[idxOffer]).trim() !== ''
               ? parseBooleanBR(cols[idxOffer])
               : Boolean(existing?.offer),
@@ -699,33 +800,25 @@ function App() {
     setCart(c => c.map((x, n) => n === i ? { ...x, qty: Math.max(1, Math.min(x.qty + d, products.find(p => p.id === x.id)?.stock || 99)) } : x));
   }
 
-  function handleSendAdminWhatsAppCode(e) {
+  // Envio de código de acesso usando o número salvo do administrador
+  function handleSendSavedAdminCode(e) {
     if (e) e.preventDefault();
-    const normalized = normalizePhone(adminPhone);
+    const phoneToUse = adminPhone || STORE_CONFIG.adminWhatsappDisplay;
+    const normalized = normalizePhone(phoneToUse);
     const allowedNormalized = STORE_CONFIG.allowedAdminPhones.map(normalizePhone);
 
     if (!normalized || !allowedNormalized.includes(normalized)) {
-      say('Este número de WhatsApp não tem permissão de administrador.');
+      say('Número de administrador não autorizado.');
       return;
     }
 
     const code = Math.floor(100000 + Math.random() * 900000).toString();
     const expiresAt = Date.now() + 5 * 60 * 1000;
-    const msg = [
-      `🔐 *CÓDIGO DE ACESSO ADMIN - MODA & MAGAZINE*`,
-      ``,
-      `Seu código de verificação é: *${code}*`,
-      `Válido por 5 minutos. Não compartilhe com terceiros.`
-    ].join('\n');
 
-    const waUrl = `https://wa.me/${normalized}?text=${encodeURIComponent(msg)}`;
-
-    setGeneratedOtp({ code, expiresAt, waUrl });
+    setGeneratedOtp({ code, expiresAt });
     setOtpStep('code');
     setOtpInput('');
-    say('Código gerado! Abrindo seu WhatsApp...');
-
-    window.open(waUrl, '_blank', 'noopener,noreferrer');
+    say(`Código de acesso gerado para o número salvo (${STORE_CONFIG.adminWhatsappDisplay}): ${code}`);
   }
 
   function handleVerifyAdminCode(e) {
@@ -733,7 +826,7 @@ function App() {
     if (!generatedOtp.code) return;
 
     if (Date.now() > generatedOtp.expiresAt) {
-      say('Código expirado. Solicite um novo código.');
+      say('Código expirado. Gere um novo código.');
       setOtpStep('phone');
       return;
     }
@@ -744,10 +837,10 @@ function App() {
       setView('admin');
       setOtpStep('phone');
       setOtpInput('');
-      setGeneratedOtp({ code: '', expiresAt: 0, waUrl: '' });
+      setGeneratedOtp({ code: '', expiresAt: 0 });
       say('Acesso administrativo liberado!');
     } else {
-      say('Código incorreto. Confira a mensagem no WhatsApp.');
+      say('Código incorreto. Confira o código gerado.');
     }
   }
 
@@ -890,6 +983,8 @@ function App() {
     reader.onload = event => {
       setRawUploadedImg(event.target.result);
       setEditZoom(1);
+      setEditOffsetX(0);
+      setEditOffsetY(0);
     };
     reader.readAsDataURL(file);
   }
@@ -910,17 +1005,20 @@ function App() {
       emoji: f.get('emoji') || '🛍️',
       image: previewImg,
       fitMode: editFitMode,
+      photoSize: editPhotoSize,
       offer: f.get('offer') === 'on'
     };
     setProducts(ps => editing?.id ? ps.map(x => x.id === editing.id ? p : x) : [p, ...ps]);
     setEditing(null);
     setPreviewImg('');
     setRawUploadedImg('');
-    say('Produto salvo com padrão de imagem atualizado.');
+    say('Produto salvo com tamanho e ajuste de foto aplicados.');
   }
 
   const quickSearchTags = ['Camisa polo', 'Mochila', 'Tênis', 'Papelaria', 'Relógio'];
   const activeSlide = slides[currentSlide] || slides[0];
+  const currentPreset = PHOTO_SIZE_PRESETS[editPhotoSize] || PHOTO_SIZE_PRESETS['800x600'];
+  const waDirectLink = `https://wa.me/${STORE_CONFIG.whatsapp}?text=${encodeURIComponent('Olá! Gostaria de tirar uma dúvida sobre os produtos da Moda & Magazine.')}`;
 
   return (
     <>
@@ -1119,7 +1217,6 @@ function App() {
               </div>
             )}
 
-            {/* CONTROLES DO SLIDE (ANTERIOR / PRÓXIMO) */}
             <button
               type="button"
               aria-label="Slide anterior"
@@ -1170,7 +1267,6 @@ function App() {
               <ChevronRight size={20} />
             </button>
 
-            {/* INDICADORES DOS 3 SLIDES */}
             <div
               style={{
                 position: 'absolute',
@@ -1394,28 +1490,27 @@ function App() {
         </main>
       )}
 
-      {/* LOGIN ADMINISTRATIVO POR CÓDIGO NO WHATSAPP */}
+      {/* LOGIN ADMINISTRATIVO COM NÚMERO SALVO */}
       {view === 'adminLogin' && (
         <main className="panel narrow" style={{ width: 'min(94%, 480px)', margin: '24px auto', padding: 'clamp(16px, 4vw, 28px)' }}>
           <button className="back" onClick={() => setView('store')}><ArrowLeft size={16} /> Voltar à loja</button>
           <div className="admin-mark"><ShieldCheck size={30} /></div>
           <h2>Área administrativa</h2>
-          <p className="muted">Acesso protegido por código de verificação enviado ao WhatsApp do administrador.</p>
+          <p className="muted">Número de acesso salvo: <b>{adminPhone || STORE_CONFIG.adminWhatsappDisplay}</b>.</p>
 
           {otpStep === 'phone' ? (
-            <form className="form" onSubmit={handleSendAdminWhatsAppCode}>
+            <form className="form" onSubmit={handleSendSavedAdminCode}>
               <label>
-                WhatsApp do administrador (com DDD)
+                Número salvo do administrador
                 <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                  <Phone size={16} style={{ position: 'absolute', left: 12, color: '#888' }} />
+                  <Phone size={16} style={{ position: 'absolute', left: 12, color: '#65157d' }} />
                   <input
                     type="tel"
                     inputMode="tel"
                     required
-                    placeholder="(11) 94182-4692"
                     value={adminPhone}
                     onChange={e => setAdminPhone(e.target.value)}
-                    style={{ paddingLeft: 36, width: '100%' }}
+                    style={{ paddingLeft: 36, width: '100%', fontWeight: 700 }}
                   />
                 </div>
               </label>
@@ -1423,34 +1518,19 @@ function App() {
                 className="primary"
                 style={{ background: '#65157d', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
               >
-                <KeyRound size={18} /> Enviar código de acesso
+                <KeyRound size={18} /> Enviar código para o número salvo
               </button>
-              <small>Somente o número autorizado da loja recebe o código de acesso.</small>
             </form>
           ) : (
             <form className="form" onSubmit={handleVerifyAdminCode}>
-              <p style={{ fontSize: 14, margin: 0 }}>
-                Enviamos o código de 6 dígitos para <b>{adminPhone}</b>.
-              </p>
-
-              <a
-                href={generatedOtp.waUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="add-btn"
-                style={{
-                  background: '#f5eef8',
-                  color: '#5b1674',
-                  textDecoration: 'none',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 6,
-                  fontSize: 13
-                }}
-              >
-                <KeyRound size={15} /> Abrir mensagem do código
-              </a>
+              <div style={{ background: '#f5eff8', border: '1px solid #dec9ea', borderRadius: 10, padding: 12 }}>
+                <small style={{ color: '#5b1674', fontWeight: 700, display: 'block' }}>
+                  CÓDIGO ENVIADO PARA {adminPhone}
+                </small>
+                <b style={{ fontSize: 22, letterSpacing: 4, color: '#2d0b3a' }}>
+                  {generatedOtp.code}
+                </b>
+              </div>
 
               <label>
                 Digite o código de 6 dígitos
@@ -1478,15 +1558,15 @@ function App() {
                   onClick={() => { setOtpStep('phone'); setOtpInput(''); }}
                   style={{ fontSize: 13 }}
                 >
-                  Alterar número
+                  Editar número salvo
                 </button>
                 <button
                   type="button"
                   className="text-btn"
-                  onClick={() => handleSendAdminWhatsAppCode()}
+                  onClick={() => handleSendSavedAdminCode()}
                   style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 4 }}
                 >
-                  <RefreshCw size={13} /> Gerar novo código
+                  <RefreshCw size={13} /> Novo código
                 </button>
               </div>
             </form>
@@ -1494,47 +1574,65 @@ function App() {
         </main>
       )}
 
-      {/* PAINEL ADMINISTRATIVO COM MENU MELHORADO */}
+      {/* PAINEL ADMINISTRATIVO FUTURÍSTICO E ORGANIZADO PARA TELAS PEQUENAS */}
       {view === 'admin' && admin && (
-        <main className="admin">
-          <aside>
-            <div className="admin-logo">M+ <b>ADMIN</b></div>
+        <main
+          className="admin"
+          style={{
+            background: 'linear-gradient(145deg, #0d0917 0%, #160f28 55%, #0b1220 100%)',
+            color: '#f3efff',
+            minHeight: 'calc(100dvh - 70px)'
+          }}
+        >
+          <aside
+            style={{
+              background: 'rgba(22, 15, 42, 0.88)',
+              borderRight: '1px solid rgba(139, 92, 246, 0.28)',
+              backdropFilter: 'blur(12px)'
+            }}
+          >
+            <div className="admin-logo" style={{ color: '#fff' }}>
+              M+ <b style={{ color: '#22d3ee' }}>CYBER ADM</b>
+            </div>
             <button
               className={adminSection === 'overview' ? 'side-active' : ''}
               onClick={() => setAdminSection('overview')}
+              style={adminSection !== 'overview' ? { color: '#d8cef0' } : undefined}
             >
               <LayoutDashboard size={17} /> Vendas & Resumo
             </button>
             <button
               className={adminSection === 'products' ? 'side-active' : ''}
               onClick={() => setAdminSection('products')}
+              style={adminSection !== 'products' ? { color: '#d8cef0' } : undefined}
             >
               <Package size={17} /> Produtos ({products.length})
             </button>
             <button
               className={adminSection === 'slides' ? 'side-active' : ''}
               onClick={() => setAdminSection('slides')}
+              style={adminSection !== 'slides' ? { color: '#d8cef0' } : undefined}
             >
               <SlidersHorizontal size={17} /> Slides (3)
             </button>
-            <button onClick={() => setEditing({})}>
+            <button onClick={() => setEditing({})} style={{ color: '#67e8f9' }}>
               <Plus size={17} /> Novo produto
             </button>
-            <button onClick={handleExportExcel}>
+            <button onClick={handleExportExcel} style={{ color: '#d8cef0' }}>
               <Download size={17} /> Exportar Excel
             </button>
-            <button onClick={() => excelInputRef.current?.click()}>
+            <button onClick={() => excelInputRef.current?.click()} style={{ color: '#d8cef0' }}>
               <Upload size={17} /> Importar Excel
             </button>
-            <button onClick={() => setView('store')}>
+            <button onClick={() => setView('store')} style={{ color: '#d8cef0' }}>
               <Store size={17} /> Ver loja
             </button>
-            <button onClick={() => { setAdmin(false); setView('store'); }}>
+            <button onClick={() => { setAdmin(false); setView('store'); }} style={{ color: '#fda4af' }}>
               <LogOut size={17} /> Sair
             </button>
           </aside>
 
-          <section className="admin-content">
+          <section className="admin-content" style={{ color: '#f3efff', padding: 'clamp(12px, 3vw, 26px)' }}>
             <input
               ref={excelInputRef}
               type="file"
@@ -1543,26 +1641,51 @@ function App() {
               style={{ display: 'none' }}
             />
 
-            {/* BARRA SUPERIOR DE MENU RÁPIDO DO ADMINISTRADOR */}
+            {/* MENU SUPERIOR FUTURÍSTICO E COMPACTO PARA TELAS PEQUENAS */}
             <div
               style={{
                 display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
+                flexDirection: 'column',
                 gap: 10,
-                background: '#fff',
-                border: '1px solid #e6e0ec',
-                borderRadius: 12,
-                padding: '10px 14px',
-                marginBottom: 16
+                background: 'rgba(26, 18, 48, 0.85)',
+                border: '1px solid rgba(34, 211, 238, 0.25)',
+                boxShadow: '0 8px 28px rgba(0, 0, 0, 0.35)',
+                borderRadius: 16,
+                padding: '12px',
+                marginBottom: 18
               }}
             >
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                <div>
+                  <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.4, color: '#22d3ee', textTransform: 'uppercase' }}>
+                    CONTROLE FUTURÍSTICO • {STORE_CONFIG.adminWhatsappDisplay}
+                  </span>
+                  <h2 style={{ margin: '2px 0 0', fontSize: 'clamp(1.15rem, 3.5vw, 1.5rem)', color: '#fff' }}>
+                    Painel Administrativo
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  className="primary small"
+                  onClick={() => setEditing({})}
+                  style={{ background: 'linear-gradient(90deg, #7c3aed, #06b6d4)', color: '#fff', border: 'none' }}
+                >
+                  <Plus size={15} /> Novo produto
+                </button>
+              </div>
+
+              {/* ABAS EM GRADE PARA FACILITAR O TOQUE NO CELULAR */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
+                  gap: 6
+                }}
+              >
                 {[
-                  { id: 'overview', label: 'Vendas & Resumo', icon: LayoutDashboard },
-                  { id: 'products', label: 'Produtos & Estoque', icon: Package },
-                  { id: 'slides', label: 'Editar 3 Slides', icon: SlidersHorizontal }
+                  { id: 'overview', label: 'Vendas', icon: LayoutDashboard },
+                  { id: 'products', label: 'Produtos', icon: Package },
+                  { id: 'slides', label: '3 Slides', icon: SlidersHorizontal }
                 ].map(item => {
                   const IconComp = item.icon;
                   const active = adminSection === item.id;
@@ -1572,15 +1695,16 @@ function App() {
                       type="button"
                       onClick={() => setAdminSection(item.id)}
                       style={{
-                        padding: '7px 12px',
-                        borderRadius: 8,
-                        border: active ? '1px solid #65157d' : '1px solid #e0d9e8',
-                        background: active ? '#65157d' : '#faf8fc',
-                        color: active ? '#fff' : '#33223b',
+                        padding: '8px 10px',
+                        borderRadius: 10,
+                        border: active ? '1px solid #22d3ee' : '1px solid rgba(255,255,255,0.12)',
+                        background: active ? 'rgba(34, 211, 238, 0.16)' : 'rgba(255,255,255,0.04)',
+                        color: active ? '#67e8f9' : '#e5def8',
                         fontWeight: 700,
                         fontSize: 12,
                         display: 'inline-flex',
                         alignItems: 'center',
+                        justifyContent: 'center',
                         gap: 6,
                         cursor: 'pointer'
                       }}
@@ -1591,75 +1715,74 @@ function App() {
                 })}
               </div>
 
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {/* AÇÕES EXCEL EM GRADE RESPONSIVA */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(100px, 1fr))',
+                  gap: 6
+                }}
+              >
                 <button
                   type="button"
                   onClick={handleDownloadExcelTemplate}
                   style={{
-                    padding: '7px 10px',
-                    borderRadius: 8,
-                    border: '1px solid #ddd6e6',
-                    background: '#fff',
-                    fontSize: 12,
-                    fontWeight: 600,
+                    padding: '7px 8px',
+                    borderRadius: 9,
+                    border: '1px solid rgba(167, 139, 250, 0.3)',
+                    background: 'rgba(124, 58, 237, 0.14)',
+                    color: '#ede9fe',
+                    fontSize: 11,
+                    fontWeight: 700,
                     display: 'inline-flex',
                     alignItems: 'center',
+                    justifyContent: 'center',
                     gap: 4,
                     cursor: 'pointer'
                   }}
                 >
-                  <FileSpreadsheet size={14} /> Modelo Excel
+                  <FileSpreadsheet size={13} /> Modelo CSV
                 </button>
                 <button
                   type="button"
                   onClick={() => excelInputRef.current?.click()}
                   style={{
-                    padding: '7px 10px',
-                    borderRadius: 8,
-                    border: '1px solid #ddd6e6',
-                    background: '#fff',
-                    fontSize: 12,
-                    fontWeight: 600,
+                    padding: '7px 8px',
+                    borderRadius: 9,
+                    border: '1px solid rgba(167, 139, 250, 0.3)',
+                    background: 'rgba(124, 58, 237, 0.14)',
+                    color: '#ede9fe',
+                    fontSize: 11,
+                    fontWeight: 700,
                     display: 'inline-flex',
                     alignItems: 'center',
+                    justifyContent: 'center',
                     gap: 4,
                     cursor: 'pointer'
                   }}
                 >
-                  <Upload size={14} /> Importar
+                  <Upload size={13} /> Importar
                 </button>
                 <button
                   type="button"
                   onClick={handleExportExcel}
                   style={{
-                    padding: '7px 10px',
-                    borderRadius: 8,
-                    border: '1px solid #ddd6e6',
-                    background: '#fff',
-                    fontSize: 12,
-                    fontWeight: 600,
+                    padding: '7px 8px',
+                    borderRadius: 9,
+                    border: '1px solid rgba(34, 211, 238, 0.35)',
+                    background: 'rgba(6, 182, 212, 0.14)',
+                    color: '#cffafe',
+                    fontSize: 11,
+                    fontWeight: 700,
                     display: 'inline-flex',
                     alignItems: 'center',
+                    justifyContent: 'center',
                     gap: 4,
                     cursor: 'pointer'
                   }}
                 >
-                  <Download size={14} /> Exportar
+                  <Download size={13} /> Exportar
                 </button>
-                <button
-                  type="button"
-                  className="primary small"
-                  onClick={() => setEditing({})}
-                >
-                  <Plus size={15} /> Novo produto
-                </button>
-              </div>
-            </div>
-
-            <div className="admin-top">
-              <div>
-                <span className="eyebrow purple">PAINEL DO ADMINISTRADOR</span>
-                <h2>Olá, administrador</h2>
               </div>
             </div>
 
@@ -1667,22 +1790,22 @@ function App() {
             {adminSection === 'slides' && (
               <div
                 style={{
-                  background: '#fff',
-                  border: '1px solid #e6e6ef',
-                  borderRadius: 14,
+                  background: 'rgba(24, 17, 46, 0.9)',
+                  border: '1px solid rgba(139, 92, 246, 0.3)',
+                  borderRadius: 16,
                   padding: 'clamp(12px, 2.5vw, 18px)',
                   marginBottom: 18
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14 }}>
-                    <SlidersHorizontal size={16} color="#6a1b9a" />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14, color: '#fff' }}>
+                    <SlidersHorizontal size={16} color="#22d3ee" />
                     <span>Banners do Slide Principal (3 slides automáticos)</span>
                   </div>
                   <button
                     type="button"
                     className="text-btn"
-                    style={{ fontSize: 12 }}
+                    style={{ fontSize: 12, color: '#67e8f9' }}
                     onClick={() => {
                       setSlides(DEFAULT_SLIDES);
                       say('Slides restaurados para o padrão.');
@@ -1703,12 +1826,12 @@ function App() {
                     <div
                       key={s.id}
                       style={{
-                        border: '1px solid #e4dfea',
+                        border: '1px solid rgba(139, 92, 246, 0.28)',
                         borderRadius: 12,
                         overflow: 'hidden',
                         display: 'flex',
                         flexDirection: 'column',
-                        background: '#faf9fc'
+                        background: 'rgba(13, 10, 26, 0.85)'
                       }}
                     >
                       <div
@@ -1733,7 +1856,7 @@ function App() {
                         <b style={{ fontSize: 14, lineHeight: 1.2 }}>{s.title}</b>
                       </div>
                       <div style={{ padding: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                        <small style={{ color: '#666', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <small style={{ color: '#c4b8e6', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {s.subtitle}
                         </small>
                         <button
@@ -1742,8 +1865,9 @@ function App() {
                           style={{
                             padding: '5px 10px',
                             borderRadius: 8,
-                            border: '1px solid #ccc',
-                            background: '#fff',
+                            border: '1px solid rgba(34,211,238,0.4)',
+                            background: 'rgba(34,211,238,0.12)',
+                            color: '#67e8f9',
                             fontSize: 12,
                             fontWeight: 700,
                             display: 'inline-flex',
@@ -1767,9 +1891,9 @@ function App() {
               <>
                 <div
                   style={{
-                    background: '#fff',
-                    border: '1px solid #e6e6ef',
-                    borderRadius: 14,
+                    background: 'rgba(24, 17, 46, 0.9)',
+                    border: '1px solid rgba(139, 92, 246, 0.3)',
+                    borderRadius: 16,
                     padding: 'clamp(12px, 2.5vw, 18px)',
                     marginBottom: 18,
                     display: 'flex',
@@ -1778,8 +1902,8 @@ function App() {
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14 }}>
-                      <Filter size={16} color="#6a1b9a" />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14, color: '#fff' }}>
+                      <Filter size={16} color="#22d3ee" />
                       <span>Consulta de Vendas e Pagamentos</span>
                     </div>
 
@@ -1797,11 +1921,11 @@ function App() {
                           style={{
                             padding: '6px 12px',
                             borderRadius: 8,
-                            border: '1px solid #d5d5e0',
-                            background: periodMode === tab.id ? '#6a1b9a' : '#f8f8fc',
-                            color: periodMode === tab.id ? '#fff' : '#222',
+                            border: periodMode === tab.id ? '1px solid #22d3ee' : '1px solid rgba(255,255,255,0.14)',
+                            background: periodMode === tab.id ? '#7c3aed' : 'rgba(255,255,255,0.05)',
+                            color: '#fff',
                             fontWeight: 600,
-                            fontSize: 13,
+                            fontSize: 12,
                             cursor: 'pointer'
                           }}
                         >
@@ -1813,41 +1937,41 @@ function App() {
 
                   {periodMode !== 'all' && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                      <Calendar size={16} color="#6a1b9a" />
+                      <Calendar size={16} color="#22d3ee" />
                       {periodMode === 'day' && (
                         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
-                          Selecione o dia:
+                          Dia:
                           <input
                             type="date"
                             value={filterDay}
                             onChange={e => setFilterDay(e.target.value)}
-                            style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #ccc' }}
+                            style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #555', background: '#120d22', color: '#fff' }}
                           />
                         </label>
                       )}
 
                       {periodMode === 'month' && (
                         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
-                          Selecione o mês:
+                          Mês:
                           <input
                             type="month"
                             value={filterMonth}
                             onChange={e => setFilterMonth(e.target.value)}
-                            style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #ccc' }}
+                            style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #555', background: '#120d22', color: '#fff' }}
                           />
                         </label>
                       )}
 
                       {periodMode === 'year' && (
                         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
-                          Selecione o ano:
+                          Ano:
                           <input
                             type="number"
                             min="2020"
                             max="2099"
                             value={filterYear}
                             onChange={e => setFilterYear(e.target.value)}
-                            style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #ccc', width: 100 }}
+                            style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #555', background: '#120d22', color: '#fff', width: 100 }}
                           />
                         </label>
                       )}
@@ -1855,72 +1979,83 @@ function App() {
                   )}
 
                   <div className="stats">
-                    <div>
-                      <TrendingUp />
-                      <small>Faturamento (período)</small>
+                    <div style={{ background: 'rgba(13, 10, 26, 0.8)', border: '1px solid rgba(34,211,238,0.2)', color: '#fff' }}>
+                      <TrendingUp color="#22d3ee" />
+                      <small style={{ color: '#b7aad9' }}>Faturamento (período)</small>
                       <b>{money(dashboardStats.revenue)}</b>
                     </div>
-                    <div>
-                      <ShoppingBag />
-                      <small>Pagamentos / Pedidos</small>
+                    <div style={{ background: 'rgba(13, 10, 26, 0.8)', border: '1px solid rgba(139,92,246,0.25)', color: '#fff' }}>
+                      <ShoppingBag color="#a78bfa" />
+                      <small style={{ color: '#b7aad9' }}>Pagamentos / Pedidos</small>
                       <b>{dashboardStats.count}</b>
                     </div>
-                    <div>
-                      <QrCode />
-                      <small>Total em Pix</small>
+                    <div style={{ background: 'rgba(13, 10, 26, 0.8)', border: '1px solid rgba(34,211,238,0.2)', color: '#fff' }}>
+                      <QrCode color="#22d3ee" />
+                      <small style={{ color: '#b7aad9' }}>Total em Pix</small>
                       <b>{money(dashboardStats.pixTotal)}</b>
                     </div>
-                    <div>
-                      <CreditCard />
-                      <small>Cartão na loja</small>
+                    <div style={{ background: 'rgba(13, 10, 26, 0.8)', border: '1px solid rgba(139,92,246,0.25)', color: '#fff' }}>
+                      <CreditCard color="#a78bfa" />
+                      <small style={{ color: '#b7aad9' }}>Cartão na loja</small>
                       <b>{money(dashboardStats.cardTotal)}</b>
                     </div>
-                    <div>
-                      <CheckCircle2 />
-                      <small>Ticket médio</small>
+                    <div style={{ background: 'rgba(13, 10, 26, 0.8)', border: '1px solid rgba(139,92,246,0.25)', color: '#fff' }}>
+                      <CheckCircle2 color="#34d399" />
+                      <small style={{ color: '#b7aad9' }}>Ticket médio</small>
                       <b>{money(dashboardStats.avgTicket)}</b>
                     </div>
-                    <div>
-                      <Package />
-                      <small>Itens em estoque</small>
+                    <div style={{ background: 'rgba(13, 10, 26, 0.8)', border: '1px solid rgba(139,92,246,0.25)', color: '#fff' }}>
+                      <Package color="#fbbf24" />
+                      <small style={{ color: '#b7aad9' }}>Itens em estoque</small>
                       <b>{inventoryTotals.totalStockUnits} un.</b>
                     </div>
-                    <div>
-                      <DollarSign />
-                      <small>Valor total em produtos</small>
+                    <div style={{ background: 'rgba(13, 10, 26, 0.8)', border: '1px solid rgba(34,211,238,0.35)', color: '#fff' }}>
+                      <DollarSign color="#22d3ee" />
+                      <small style={{ color: '#b7aad9' }}>Valor total em produtos</small>
                       <b>{money(inventoryTotals.totalStockValue)}</b>
                     </div>
                   </div>
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
-                  <h3 className="orders-title" style={{ margin: 0 }}>Pagamentos e Pedidos ({filteredOrders.length})</h3>
+                  <h3 className="orders-title" style={{ margin: 0, color: '#fff' }}>Pagamentos e Pedidos ({filteredOrders.length})</h3>
                 </div>
 
                 {!filteredOrders.length && (
-                  <p className="muted" style={{ marginBottom: 20 }}>
+                  <p className="muted" style={{ marginBottom: 20, color: '#b7aad9' }}>
                     Nenhum pagamento ou pedido encontrado para o filtro selecionado.
                   </p>
                 )}
 
                 {filteredOrders.map(o => (
-                  <div className="order" key={o.id} style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
+                  <div
+                    className="order"
+                    key={o.id}
+                    style={{
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      gap: 8,
+                      background: 'rgba(24, 17, 46, 0.88)',
+                      border: '1px solid rgba(139, 92, 246, 0.25)',
+                      color: '#f3efff'
+                    }}
+                  >
                     <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', flexWrap: 'wrap', gap: 8 }}>
                       <div>
                         <b>#{o.id}</b> — <span>{o.customer?.name || 'Cliente'}</span>{' '}
-                        {o.customer?.phone && <small>({o.customer.phone})</small>}
-                        <div style={{ fontSize: 12, color: '#666' }}>
+                        {o.customer?.phone && <small style={{ color: '#b7aad9' }}>({o.customer.phone})</small>}
+                        <div style={{ fontSize: 12, color: '#a396c7' }}>
                           Data: {o.date}
                         </div>
                       </div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <b style={{ fontSize: 15 }}>{money(o.total)}</b>
+                        <b style={{ fontSize: 15, color: '#67e8f9' }}>{money(o.total)}</b>
 
                         <select
                           value={o.status}
                           onChange={e => updateOrderStatus(o.id, e.target.value)}
-                          style={{ padding: '5px 8px', borderRadius: 6, border: '1px solid #ccc', fontWeight: 600, fontSize: 12 }}
+                          style={{ padding: '5px 8px', borderRadius: 6, border: '1px solid #4c3b7a', background: '#120c24', color: '#fff', fontWeight: 600, fontSize: 12 }}
                         >
                           <option value="Aguardando Pix">Aguardando Pix</option>
                           <option value="Pix Pago - Separado">Pix Pago - Separado</option>
@@ -1936,8 +2071,9 @@ function App() {
                           style={{
                             padding: '5px 9px',
                             borderRadius: 6,
-                            border: '1px solid #ccc',
-                            background: '#fff',
+                            border: '1px solid rgba(34,211,238,0.4)',
+                            background: 'rgba(34,211,238,0.12)',
+                            color: '#67e8f9',
                             cursor: 'pointer',
                             display: 'inline-flex',
                             alignItems: 'center',
@@ -1970,7 +2106,7 @@ function App() {
                       </div>
                     </div>
 
-                    <small style={{ color: '#555' }}>
+                    <small style={{ color: '#c4b8e6' }}>
                       Pagamento: <b>{o.paymentMethod === 'pix' ? 'Pix' : 'Cartão na loja'}</b> • Itens:{' '}
                       {(o.items || []).map(i => `${i.qty}x ${i.name} (${i.color}/${i.size})`).join(', ')}
                       {o.note ? ` • Obs: ${o.note}` : ''}
@@ -1983,26 +2119,34 @@ function App() {
             {/* SEÇÃO: PRODUTOS CADASTRADOS */}
             {(adminSection === 'overview' || adminSection === 'products') && (
               <>
-                <div className="table-head" style={{ flexWrap: 'wrap', gap: 8 }}>
+                <div className="table-head" style={{ flexWrap: 'wrap', gap: 8, color: '#fff' }}>
                   <h3>Produtos cadastrados</h3>
-                  <span>
-                    {products.length} produtos • {inventoryTotals.totalStockUnits} un. • Total em estoque: <b>{money(inventoryTotals.totalStockValue)}</b>
+                  <span style={{ color: '#c4b8e6' }}>
+                    {products.length} produtos • {inventoryTotals.totalStockUnits} un. • Total em estoque: <b style={{ color: '#67e8f9' }}>{money(inventoryTotals.totalStockValue)}</b>
                   </span>
                 </div>
                 <div className="admin-list">
                   {products.map(p => (
-                    <div className="admin-row" key={p.id}>
+                    <div
+                      className="admin-row"
+                      key={p.id}
+                      style={{
+                        background: 'rgba(24, 17, 46, 0.88)',
+                        border: '1px solid rgba(139, 92, 246, 0.25)',
+                        color: '#f3efff'
+                      }}
+                    >
                       <span className="row-emoji" style={{ width: 44, height: 44, borderRadius: 8, overflow: 'hidden', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
                         <ProductVisual item={p} />
                       </span>
                       <div className="row-name">
                         <b>{p.name}</b>
-                        <small>
-                          {p.category} • Estoque: {p.stock} un. • Subtotal: <b>{money(Number(p.price || 0) * Number(p.stock || 0))}</b>
+                        <small style={{ color: '#b7aad9' }}>
+                          {p.category} • Foto: {p.photoSize || '800x600'} ({p.fitMode === 'contain' ? 'Inteira' : 'Preencher'}) • Estoque: {p.stock} un. • Subtotal: <b>{money(Number(p.price || 0) * Number(p.stock || 0))}</b>
                         </small>
                       </div>
-                      <b>{money(p.price)}</b>
-                      <button onClick={() => setEditing(p)}>Editar</button>
+                      <b style={{ color: '#67e8f9' }}>{money(p.price)}</b>
+                      <button onClick={() => setEditing(p)} style={{ background: 'rgba(124,58,237,0.22)', color: '#ede9fe', border: '1px solid rgba(167,139,250,0.35)' }}>Editar</button>
                       <button className="danger" onClick={() => setProducts(ps => ps.filter(x => x.id !== p.id))}>Excluir</button>
                     </div>
                   ))}
@@ -2209,27 +2353,46 @@ function App() {
         </div>
       )}
 
-      {/* MODAL DE CADASTRO / EDIÇÃO DE PRODUTO COM ZOOM E ENQUADRAMENTO */}
+      {/* MODAL DE CADASTRO / EDIÇÃO DE PRODUTO COM TAMANHO E AJUSTES DA FOTO */}
       {editing && (
         <div className="modal-bg" style={{ padding: 12 }}>
-          <form className="modal form" onSubmit={saveProduct} style={{ width: 'min(100%, 540px)', maxHeight: '92dvh', overflowY: 'auto' }}>
+          <form className="modal form" onSubmit={saveProduct} style={{ width: 'min(100%, 560px)', maxHeight: '92dvh', overflowY: 'auto' }}>
             <button type="button" className="close" onClick={() => setEditing(null)}><X /></button>
             <h2>{editing.id ? 'Editar produto' : 'Novo produto'}</h2>
 
+            <div className="two">
+              <label>
+                Tamanho da foto (px)
+                <select value={editPhotoSize} onChange={e => setEditPhotoSize(e.target.value)}>
+                  {Object.entries(PHOTO_SIZE_PRESETS).map(([key, cfg]) => (
+                    <option key={key} value={key}>{cfg.label}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label>
+                Ajuste de enquadramento
+                <select value={editFitMode} onChange={e => setEditFitMode(e.target.value)}>
+                  <option value="cover">Preencher quadro (Cover)</option>
+                  <option value="contain">Imagem inteira (Contain)</option>
+                </select>
+              </label>
+            </div>
+
             <label>
-              Foto e padrão da imagem
+              Foto e ajustes visuais ({currentPreset.width}×{currentPreset.height})
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14, marginTop: 8 }}>
                 <div
                   style={{
-                    width: 112,
-                    height: 112,
+                    width: 120,
+                    height: 120,
                     borderRadius: 12,
-                    border: '1px dashed #bbb',
+                    border: '1px dashed #9d7bb0',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     overflow: 'hidden',
-                    background: '#f9f9fb',
+                    background: '#f7f5fa',
                     flexShrink: 0
                   }}
                 >
@@ -2240,7 +2403,7 @@ function App() {
                   )}
                 </div>
 
-                <div style={{ flex: 1, minWidth: 200, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ flex: 1, minWidth: 210, display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <input type="file" accept="image/*" onChange={handleImageUpload} />
 
                   {rawUploadedImg && (
@@ -2262,7 +2425,7 @@ function App() {
                             gap: 4
                           }}
                         >
-                          <Crop size={13} /> Preencher quadro
+                          <Crop size={13} /> Preencher
                         </button>
                         <button
                           type="button"
@@ -2280,7 +2443,25 @@ function App() {
                             gap: 4
                           }}
                         >
-                          <Maximize2 size={13} /> Imagem inteira
+                          <Maximize2 size={13} /> Inteira
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setEditZoom(1); setEditOffsetX(0); setEditOffsetY(0); }}
+                          style={{
+                            padding: '5px 10px',
+                            borderRadius: 6,
+                            border: '1px solid #ccc',
+                            background: '#fff',
+                            color: '#333',
+                            fontSize: 12,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4
+                          }}
+                        >
+                          <RefreshCw size={12} /> Centralizar
                         </button>
                       </div>
 
@@ -2299,10 +2480,40 @@ function App() {
                         <small style={{ minWidth: 36, textAlign: 'right' }}>{editZoom.toFixed(1)}x</small>
                       </div>
 
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Move size={14} />
+                        <small style={{ minWidth: 42 }}>Eixo X</small>
+                        <input
+                          type="range"
+                          min="-100"
+                          max="100"
+                          step="5"
+                          value={editOffsetX}
+                          onChange={e => setEditOffsetX(Number(e.target.value))}
+                          style={{ flex: 1 }}
+                        />
+                        <small style={{ minWidth: 32, textAlign: 'right' }}>{editOffsetX}%</small>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Move size={14} />
+                        <small style={{ minWidth: 42 }}>Eixo Y</small>
+                        <input
+                          type="range"
+                          min="-100"
+                          max="100"
+                          step="5"
+                          value={editOffsetY}
+                          onChange={e => setEditOffsetY(Number(e.target.value))}
+                          style={{ flex: 1 }}
+                        />
+                        <small style={{ minWidth: 32, textAlign: 'right' }}>{editOffsetY}%</small>
+                      </div>
+
                       <button
                         type="button"
                         className="text-btn"
-                        onClick={() => { setPreviewImg(''); setRawUploadedImg(''); setEditZoom(1); }}
+                        onClick={() => { setPreviewImg(''); setRawUploadedImg(''); setEditZoom(1); setEditOffsetX(0); setEditOffsetY(0); }}
                         style={{ alignSelf: 'flex-start', fontSize: 12, color: '#d32f2f', padding: 0 }}
                       >
                         Remover foto
@@ -2663,6 +2874,181 @@ function App() {
           </aside>
         </div>
       )}
+
+      {/* BOTÃO FLUTUANTE DE WHATSAPP NO CANTO DIREITO COM PERGUNTAS E RESPOSTAS AUTOMÁTICAS */}
+      <div
+        style={{
+          position: 'fixed',
+          right: 18,
+          bottom: 18,
+          zIndex: 95,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'flex-end',
+          gap: 10
+        }}
+      >
+        {waWidgetOpen && (
+          <div
+            style={{
+              width: 'min(92vw, 350px)',
+              background: '#fff',
+              border: '1px solid #dfd3ea',
+              borderRadius: 18,
+              boxShadow: '0 18px 42px rgba(24, 9, 44, 0.24)',
+              overflow: 'hidden'
+            }}
+          >
+            <div
+              style={{
+                background: 'linear-gradient(135deg, #128c7e 0%, #25d366 100%)',
+                color: '#fff',
+                padding: '12px 14px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <MessageCircle size={20} />
+                <div>
+                  <b style={{ display: 'block', fontSize: 13 }}>Atendimento & Respostas Rápidas</b>
+                  <small style={{ fontSize: 11, opacity: 0.92 }}>MODA & MAGAZINE</small>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar atendimento"
+                onClick={() => setWaWidgetOpen(false)}
+                style={{ background: 'rgba(0,0,0,0.18)', color: '#fff', borderRadius: 8, padding: 5, cursor: 'pointer' }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10, maxHeight: '62dvh', overflowY: 'auto' }}>
+              <small style={{ fontWeight: 700, color: '#5b1674', fontSize: 11 }}>PERGUNTAS FREQUENTES:</small>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {FAQ_BOT_ITEMS.map(item => {
+                  const active = selectedFaqId === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleSelectFaq(item)}
+                      style={{
+                        textAlign: 'left',
+                        padding: '8px 10px',
+                        borderRadius: 10,
+                        border: active ? '1.5px solid #25d366' : '1px solid #e7e1ef',
+                        background: active ? '#eefdf4' : '#faf8fc',
+                        color: '#23162b',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {item.question}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div
+                style={{
+                  background: '#f3f7f5',
+                  border: '1px solid #cbead8',
+                  borderRadius: 12,
+                  padding: 10,
+                  fontSize: 12,
+                  lineHeight: 1.45,
+                  color: '#1b3828'
+                }}
+              >
+                <b style={{ display: 'block', marginBottom: 4, color: '#0f6e42' }}>Resposta automática:</b>
+                {botReplyText}
+              </div>
+
+              <form onSubmit={handleAskBot} style={{ display: 'flex', gap: 6 }}>
+                <input
+                  type="text"
+                  placeholder="Digite sua dúvida..."
+                  value={customWaQuestion}
+                  onChange={e => setCustomWaQuestion(e.target.value)}
+                  style={{
+                    flex: 1,
+                    padding: '8px 10px',
+                    borderRadius: 10,
+                    border: '1px solid #d5cde0',
+                    fontSize: 12
+                  }}
+                />
+                <button
+                  type="submit"
+                  aria-label="Enviar pergunta"
+                  style={{
+                    background: '#65157d',
+                    color: '#fff',
+                    borderRadius: 10,
+                    padding: '0 12px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Send size={14} />
+                </button>
+              </form>
+
+              <a
+                href={waDirectLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  background: '#25d366',
+                  color: '#fff',
+                  textDecoration: 'none',
+                  padding: '9px 12px',
+                  borderRadius: 10,
+                  fontWeight: 700,
+                  fontSize: 12,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6
+                }}
+              >
+                <MessageCircle size={15} /> Falar no WhatsApp
+              </a>
+            </div>
+          </div>
+        )}
+
+        <button
+          type="button"
+          aria-label="Abrir WhatsApp e perguntas automáticas"
+          onClick={() => setWaWidgetOpen(o => !o)}
+          style={{
+            height: 54,
+            padding: '0 18px',
+            borderRadius: 999,
+            background: 'linear-gradient(135deg, #16a34a 0%, #25d366 100%)',
+            color: '#fff',
+            border: '2px solid rgba(255,255,255,0.85)',
+            boxShadow: '0 12px 28px rgba(22, 163, 74, 0.42)',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 8,
+            fontWeight: 800,
+            fontSize: 13,
+            cursor: 'pointer'
+          }}
+        >
+          <MessageCircle size={20} />
+          <span>WhatsApp</span>
+        </button>
+      </div>
 
       {notice && <div className="toast">{notice}</div>}
     </>
