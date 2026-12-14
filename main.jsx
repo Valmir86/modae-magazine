@@ -20,7 +20,6 @@ import {
   Check,
   CreditCard,
   QrCode,
-  MessageCircle,
   Phone,
   KeyRound,
   RefreshCw,
@@ -39,12 +38,13 @@ import {
   ChevronLeft,
   ChevronRight,
   SlidersHorizontal,
-  DollarSign
+  DollarSign,
+  Store
 } from 'lucide-react';
 import './style.css';
 
 // ============================================================================
-// CONFIGURAÇÕES DA LOJA E WHATSAPP ADMIN
+// CONFIGURAÇÕES DA LOJA E WHATSAPP ADMIN (APENAS OTP ADMIN)
 // ============================================================================
 const STORE_CONFIG = {
   whatsapp: '5511941824692',
@@ -296,6 +296,7 @@ function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [view, setView] = useState('store'); // 'store' | 'customer' | 'orders' | 'adminLogin' | 'admin'
   const [admin, setAdmin] = useState(() => read('mm_admin', false));
+  const [adminSection, setAdminSection] = useState('overview'); // 'overview' | 'products' | 'slides'
 
   // Estados do Login Admin por Código no WhatsApp (OTP)
   const [adminPhone, setAdminPhone] = useState('');
@@ -427,11 +428,9 @@ function App() {
   const inventoryTotals = useMemo(() => {
     const totalStockUnits = products.reduce((sum, p) => sum + Number(p.stock || 0), 0);
     const totalStockValue = products.reduce((sum, p) => sum + Number(p.price || 0) * Number(p.stock || 0), 0);
-    const totalCatalogUnitSum = products.reduce((sum, p) => sum + Number(p.price || 0), 0);
     return {
       totalStockUnits,
-      totalStockValue,
-      totalCatalogUnitSum
+      totalStockValue
     };
   }, [products]);
 
@@ -466,7 +465,6 @@ function App() {
     reader.onload = event => {
       const img = new Image();
       img.onload = () => {
-        // Redimensiona no padrão 1200x420 para banner panorâmico leve e nítido
         const targetW = 1200;
         const targetH = 420;
         const canvas = document.createElement('canvas');
@@ -742,6 +740,7 @@ function App() {
 
     if (otpInput.trim() === generatedOtp.code) {
       setAdmin(true);
+      setAdminSection('overview');
       setView('admin');
       setOtpStep('phone');
       setOtpInput('');
@@ -752,40 +751,13 @@ function App() {
     }
   }
 
-  function buildWhatsAppUrl(order) {
-    const itemsText = order.items
-      .map(item => `• ${item.qty}x ${item.name} (${item.color} | ${item.size}) — ${money(item.price * item.qty)}`)
-      .join('\n');
-
-    const paymentText =
-      order.paymentMethod === 'pix'
-        ? `💳 *Forma de pagamento:* Pix (${STORE_CONFIG.pixKey})\n📌 *Status:* ${order.status}`
-        : `💳 *Forma de pagamento:* Cartão na loja\n📌 *Status:* ${order.status}`;
-
-    const message = [
-      `🛍️ *PEDIDO - MODA & MAGAZINE*`,
-      `*Pedido:* #${order.id}`,
-      `*Cliente:* ${order.customer.name}`,
-      order.customer.phone ? `*Telefone:* ${order.customer.phone}` : '',
-      ``,
-      `*Itens:*`,
-      itemsText,
-      ``,
-      `💰 *Total:* ${money(order.total)}`,
-      paymentText
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    return `https://wa.me/${STORE_CONFIG.whatsapp}?text=${encodeURIComponent(message)}`;
-  }
-
+  // Finalização 100% no site (Pix ou Cartão na loja), sem abrir WhatsApp
   function checkout() {
     if (!cart.length) return;
     if (!customer) {
       setView('customer');
       setDrawer(false);
-      say('Preencha seus dados para finalizar o pedido.');
+      say('Preencha seus dados para finalizar o pedido no site.');
       return;
     }
 
@@ -830,10 +802,7 @@ function App() {
     setDrawer(false);
     setCopiedPix(false);
     setActiveOrderModal(order);
-
-    if (!isPix) {
-      window.open(buildWhatsAppUrl(order), '_blank', 'noopener,noreferrer');
-    }
+    say(isPix ? 'Pedido registrado! Pix gerado no site.' : 'Pedido separado no site para pagamento na loja.');
   }
 
   function copyPixCode(code) {
@@ -1075,6 +1044,7 @@ function App() {
                 className="add-btn"
                 onClick={() => {
                   setOtpStep('phone');
+                  setAdminSection('overview');
                   setView(admin ? 'admin' : 'adminLogin');
                   setMobileMenuOpen(false);
                 }}
@@ -1235,9 +1205,9 @@ function App() {
           </div>
 
           <section className="benefits" style={{ flexWrap: 'wrap', gap: 10, padding: '14px clamp(12px, 4vw, 32px)' }}>
-            <span>✓ Pix instantâneo</span>
+            <span>✓ Pix instantâneo no site</span>
             <span>✓ Cartão na loja (pedido separado)</span>
-            <span>✓ Atendimento rápido</span>
+            <span>✓ Compra direta pela sacola</span>
           </section>
 
           <main id="catalogo" className="catalog" style={{ padding: 'clamp(16px, 4vw, 36px)' }}>
@@ -1361,7 +1331,7 @@ function App() {
             <div className="footer-brand">MODA <b>&</b> MAGAZINE</div>
             <p>Moda, acessórios e papelaria em um só lugar.</p>
             <small>© {new Date().getFullYear()} Moda & Magazine. Todos os direitos reservados.</small>
-            <button onClick={() => { setOtpStep('phone'); setView(admin ? 'admin' : 'adminLogin'); }}>
+            <button onClick={() => { setOtpStep('phone'); setAdminSection('overview'); setView(admin ? 'admin' : 'adminLogin'); }}>
               Acesso administrativo
             </button>
           </footer>
@@ -1392,9 +1362,9 @@ function App() {
                 say('Cadastro salvo neste navegador.');
               }
             }}>
-              <p>Informe seus dados para separar suas peças ou gerar seu Pix.</p>
+              <p>Informe seus dados para separar suas peças ou gerar seu Pix no site.</p>
               <label>Nome completo<input required value={custForm.name} onChange={e => setCustForm({ ...custForm, name: e.target.value })} /></label>
-              <label>WhatsApp / Telefone<input required placeholder="(11) 99999-9999" value={custForm.phone} onChange={e => setCustForm({ ...custForm, phone: e.target.value })} /></label>
+              <label>Telefone / Celular<input required placeholder="(11) 99999-9999" value={custForm.phone} onChange={e => setCustForm({ ...custForm, phone: e.target.value })} /></label>
               <label>E-mail<input required type="email" value={custForm.email} onChange={e => setCustForm({ ...custForm, email: e.target.value })} /></label>
               <button className="primary">Salvar e continuar</button>
             </form>
@@ -1414,7 +1384,7 @@ function App() {
               <span>{money(o.total)}</span>
               <span style={{ fontWeight: 600, color: o.status.includes('Separado') || o.status.includes('Pago') ? '#2e7d32' : '#6a1b9a' }}>{o.status}</span>
               <button className="add-btn" style={{ padding: '4px 10px', fontSize: 12, width: 'auto', marginTop: 0 }} onClick={() => setActiveOrderModal(o)}>
-                Ver pagamento / opção WhatsApp
+                Ver detalhes do pagamento
               </button>
             </div>
           ))}
@@ -1430,7 +1400,7 @@ function App() {
           <button className="back" onClick={() => setView('store')}><ArrowLeft size={16} /> Voltar à loja</button>
           <div className="admin-mark"><ShieldCheck size={30} /></div>
           <h2>Área administrativa</h2>
-          <p className="muted">Acesso protegido por código de verificação enviado diretamente ao WhatsApp do administrador.</p>
+          <p className="muted">Acesso protegido por código de verificação enviado ao WhatsApp do administrador.</p>
 
           {otpStep === 'phone' ? (
             <form className="form" onSubmit={handleSendAdminWhatsAppCode}>
@@ -1451,16 +1421,16 @@ function App() {
               </label>
               <button
                 className="primary"
-                style={{ background: '#25D366', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+                style={{ background: '#65157d', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
               >
-                <MessageCircle size={18} /> Enviar código no WhatsApp
+                <KeyRound size={18} /> Enviar código de acesso
               </button>
-              <small>Somente o WhatsApp autorizado da loja recebe o código de acesso.</small>
+              <small>Somente o número autorizado da loja recebe o código de acesso.</small>
             </form>
           ) : (
             <form className="form" onSubmit={handleVerifyAdminCode}>
               <p style={{ fontSize: 14, margin: 0 }}>
-                Enviamos o código de 6 dígitos para o WhatsApp <b>{adminPhone}</b>.
+                Enviamos o código de 6 dígitos para <b>{adminPhone}</b>.
               </p>
 
               <a
@@ -1469,8 +1439,8 @@ function App() {
                 rel="noopener noreferrer"
                 className="add-btn"
                 style={{
-                  background: '#25D366',
-                  color: '#fff',
+                  background: '#f5eef8',
+                  color: '#5b1674',
                   textDecoration: 'none',
                   display: 'flex',
                   alignItems: 'center',
@@ -1479,7 +1449,7 @@ function App() {
                   fontSize: 13
                 }}
               >
-                <MessageCircle size={15} /> Abrir WhatsApp para ver código
+                <KeyRound size={15} /> Abrir mensagem do código
               </a>
 
               <label>
@@ -1524,18 +1494,44 @@ function App() {
         </main>
       )}
 
-      {/* PAINEL ADMINISTRATIVO */}
+      {/* PAINEL ADMINISTRATIVO COM MENU MELHORADO */}
       {view === 'admin' && admin && (
         <main className="admin">
           <aside>
             <div className="admin-logo">M+ <b>ADMIN</b></div>
-            <button className="side-active"><LayoutDashboard size={17} /> Dashboard & Gestão</button>
-            <button onClick={() => setEditing({})}><Plus size={17} /> Novo produto</button>
-            <button onClick={() => setEditingSlide(slides[0])}><SlidersHorizontal size={17} /> Editar slides (3)</button>
-            <button onClick={handleExportExcel}><Download size={17} /> Exportar Excel</button>
-            <button onClick={() => excelInputRef.current?.click()}><Upload size={17} /> Importar Excel</button>
-            <button onClick={() => setView('store')}><ShoppingBag size={17} /> Ver loja</button>
-            <button onClick={() => { setAdmin(false); setView('store'); }}><LogOut size={17} /> Sair</button>
+            <button
+              className={adminSection === 'overview' ? 'side-active' : ''}
+              onClick={() => setAdminSection('overview')}
+            >
+              <LayoutDashboard size={17} /> Vendas & Resumo
+            </button>
+            <button
+              className={adminSection === 'products' ? 'side-active' : ''}
+              onClick={() => setAdminSection('products')}
+            >
+              <Package size={17} /> Produtos ({products.length})
+            </button>
+            <button
+              className={adminSection === 'slides' ? 'side-active' : ''}
+              onClick={() => setAdminSection('slides')}
+            >
+              <SlidersHorizontal size={17} /> Slides (3)
+            </button>
+            <button onClick={() => setEditing({})}>
+              <Plus size={17} /> Novo produto
+            </button>
+            <button onClick={handleExportExcel}>
+              <Download size={17} /> Exportar Excel
+            </button>
+            <button onClick={() => excelInputRef.current?.click()}>
+              <Upload size={17} /> Importar Excel
+            </button>
+            <button onClick={() => setView('store')}>
+              <Store size={17} /> Ver loja
+            </button>
+            <button onClick={() => { setAdmin(false); setView('store'); }}>
+              <LogOut size={17} /> Sair
+            </button>
           </aside>
 
           <section className="admin-content">
@@ -1547,360 +1543,472 @@ function App() {
               style={{ display: 'none' }}
             />
 
-            <div className="admin-top">
-              <div>
-                <span className="eyebrow purple">DASHBOARD FINANCEIRO E OPERACIONAL</span>
-                <h2>Olá, administrador</h2>
-              </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button type="button" className="add-btn" style={{ width: 'auto', marginTop: 0 }} onClick={handleDownloadExcelTemplate}>
-                  <FileSpreadsheet size={15} /> Modelo Excel
-                </button>
-                <button type="button" className="add-btn" style={{ width: 'auto', marginTop: 0 }} onClick={() => excelInputRef.current?.click()}>
-                  <Upload size={15} /> Importar Excel
-                </button>
-                <button type="button" className="add-btn" style={{ width: 'auto', marginTop: 0 }} onClick={handleExportExcel}>
-                  <Download size={15} /> Exportar Excel
-                </button>
-                <button className="primary small" onClick={() => setEditing({})}><Plus size={16} /> Novo produto</button>
-              </div>
-            </div>
-
-            {/* GESTÃO DOS 3 SLIDES DO BANNER PRINCIPAL */}
+            {/* BARRA SUPERIOR DE MENU RÁPIDO DO ADMINISTRADOR */}
             <div
               style={{
-                background: '#fff',
-                border: '1px solid #e6e6ef',
-                borderRadius: 14,
-                padding: 'clamp(12px, 2.5vw, 18px)',
-                marginBottom: 18
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14 }}>
-                  <SlidersHorizontal size={16} color="#6a1b9a" />
-                  <span>Banners do Slide Principal (3 slides automáticos)</span>
-                </div>
-                <button
-                  type="button"
-                  className="text-btn"
-                  style={{ fontSize: 12 }}
-                  onClick={() => {
-                    setSlides(DEFAULT_SLIDES);
-                    say('Slides restaurados para o padrão.');
-                  }}
-                >
-                  Restaurar padrão
-                </button>
-              </div>
-
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))',
-                  gap: 12
-                }}
-              >
-                {slides.map((s, idx) => (
-                  <div
-                    key={s.id}
-                    style={{
-                      border: '1px solid #e4dfea',
-                      borderRadius: 12,
-                      overflow: 'hidden',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      background: '#faf9fc'
-                    }}
-                  >
-                    <div
-                      style={{
-                        height: 92,
-                        padding: 12,
-                        color: '#fff',
-                        backgroundColor: s.bgColor || '#4c125d',
-                        backgroundImage: s.image
-                          ? `linear-gradient(90deg, rgba(24,9,34,0.82), rgba(24,9,34,0.35)), url(${s.image})`
-                          : undefined,
-                        backgroundSize: 'cover',
-                        backgroundPosition: 'center',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        justifyContent: 'space-between'
-                      }}
-                    >
-                      <small style={{ fontSize: 10, fontWeight: 800, opacity: 0.9 }}>
-                        SLIDE {idx + 1} • {s.targetCategory}
-                      </small>
-                      <b style={{ fontSize: 14, lineHeight: 1.2 }}>{s.title}</b>
-                    </div>
-                    <div style={{ padding: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                      <small style={{ color: '#666', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {s.subtitle}
-                      </small>
-                      <button
-                        type="button"
-                        onClick={() => setEditingSlide(s)}
-                        style={{
-                          padding: '5px 10px',
-                          borderRadius: 8,
-                          border: '1px solid #ccc',
-                          background: '#fff',
-                          fontSize: 12,
-                          fontWeight: 700,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 4,
-                          cursor: 'pointer',
-                          flexShrink: 0
-                        }}
-                      >
-                        <Pencil size={12} /> Editar
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* BARRA DE CONSULTA POR DIA, MÊS E ANO */}
-            <div
-              style={{
-                background: '#fff',
-                border: '1px solid #e6e6ef',
-                borderRadius: 14,
-                padding: 'clamp(12px, 2.5vw, 18px)',
-                marginBottom: 18,
                 display: 'flex',
-                flexDirection: 'column',
-                gap: 12
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 10,
+                background: '#fff',
+                border: '1px solid #e6e0ec',
+                borderRadius: 12,
+                padding: '10px 14px',
+                marginBottom: 16
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14 }}>
-                  <Filter size={16} color="#6a1b9a" />
-                  <span>Consulta de Vendas e Pagamentos</span>
-                </div>
-
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {[
-                    { id: 'all', label: 'Todos' },
-                    { id: 'day', label: 'Por Dia' },
-                    { id: 'month', label: 'Por Mês' },
-                    { id: 'year', label: 'Por Ano' }
-                  ].map(tab => (
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {[
+                  { id: 'overview', label: 'Vendas & Resumo', icon: LayoutDashboard },
+                  { id: 'products', label: 'Produtos & Estoque', icon: Package },
+                  { id: 'slides', label: 'Editar 3 Slides', icon: SlidersHorizontal }
+                ].map(item => {
+                  const IconComp = item.icon;
+                  const active = adminSection === item.id;
+                  return (
                     <button
-                      key={tab.id}
+                      key={item.id}
                       type="button"
-                      onClick={() => setPeriodMode(tab.id)}
+                      onClick={() => setAdminSection(item.id)}
                       style={{
-                        padding: '6px 12px',
+                        padding: '7px 12px',
                         borderRadius: 8,
-                        border: '1px solid #d5d5e0',
-                        background: periodMode === tab.id ? '#6a1b9a' : '#f8f8fc',
-                        color: periodMode === tab.id ? '#fff' : '#222',
-                        fontWeight: 600,
-                        fontSize: 13,
+                        border: active ? '1px solid #65157d' : '1px solid #e0d9e8',
+                        background: active ? '#65157d' : '#faf8fc',
+                        color: active ? '#fff' : '#33223b',
+                        fontWeight: 700,
+                        fontSize: 12,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
                         cursor: 'pointer'
                       }}
                     >
-                      {tab.label}
+                      <IconComp size={14} /> {item.label}
                     </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={handleDownloadExcelTemplate}
+                  style={{
+                    padding: '7px 10px',
+                    borderRadius: 8,
+                    border: '1px solid #ddd6e6',
+                    background: '#fff',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <FileSpreadsheet size={14} /> Modelo Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => excelInputRef.current?.click()}
+                  style={{
+                    padding: '7px 10px',
+                    borderRadius: 8,
+                    border: '1px solid #ddd6e6',
+                    background: '#fff',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Upload size={14} /> Importar
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportExcel}
+                  style={{
+                    padding: '7px 10px',
+                    borderRadius: 8,
+                    border: '1px solid #ddd6e6',
+                    background: '#fff',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Download size={14} /> Exportar
+                </button>
+                <button
+                  type="button"
+                  className="primary small"
+                  onClick={() => setEditing({})}
+                >
+                  <Plus size={15} /> Novo produto
+                </button>
+              </div>
+            </div>
+
+            <div className="admin-top">
+              <div>
+                <span className="eyebrow purple">PAINEL DO ADMINISTRADOR</span>
+                <h2>Olá, administrador</h2>
+              </div>
+            </div>
+
+            {/* SEÇÃO: GESTÃO DOS 3 SLIDES */}
+            {adminSection === 'slides' && (
+              <div
+                style={{
+                  background: '#fff',
+                  border: '1px solid #e6e6ef',
+                  borderRadius: 14,
+                  padding: 'clamp(12px, 2.5vw, 18px)',
+                  marginBottom: 18
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14 }}>
+                    <SlidersHorizontal size={16} color="#6a1b9a" />
+                    <span>Banners do Slide Principal (3 slides automáticos)</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="text-btn"
+                    style={{ fontSize: 12 }}
+                    onClick={() => {
+                      setSlides(DEFAULT_SLIDES);
+                      say('Slides restaurados para o padrão.');
+                    }}
+                  >
+                    Restaurar padrão
+                  </button>
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))',
+                    gap: 12
+                  }}
+                >
+                  {slides.map((s, idx) => (
+                    <div
+                      key={s.id}
+                      style={{
+                        border: '1px solid #e4dfea',
+                        borderRadius: 12,
+                        overflow: 'hidden',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        background: '#faf9fc'
+                      }}
+                    >
+                      <div
+                        style={{
+                          height: 98,
+                          padding: 12,
+                          color: '#fff',
+                          backgroundColor: s.bgColor || '#4c125d',
+                          backgroundImage: s.image
+                            ? `linear-gradient(90deg, rgba(24,9,34,0.82), rgba(24,9,34,0.35)), url(${s.image})`
+                            : undefined,
+                          backgroundSize: 'cover',
+                          backgroundPosition: 'center',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between'
+                        }}
+                      >
+                        <small style={{ fontSize: 10, fontWeight: 800, opacity: 0.9 }}>
+                          SLIDE {idx + 1} • {s.targetCategory}
+                        </small>
+                        <b style={{ fontSize: 14, lineHeight: 1.2 }}>{s.title}</b>
+                      </div>
+                      <div style={{ padding: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <small style={{ color: '#666', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {s.subtitle}
+                        </small>
+                        <button
+                          type="button"
+                          onClick={() => setEditingSlide(s)}
+                          style={{
+                            padding: '5px 10px',
+                            borderRadius: 8,
+                            border: '1px solid #ccc',
+                            background: '#fff',
+                            fontSize: 12,
+                            fontWeight: 700,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            cursor: 'pointer',
+                            flexShrink: 0
+                          }}
+                        >
+                          <Pencil size={12} /> Editar
+                        </button>
+                      </div>
+                    </div>
                   ))}
                 </div>
               </div>
-
-              {periodMode !== 'all' && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <Calendar size={16} color="#6a1b9a" />
-                  {periodMode === 'day' && (
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
-                      Selecione o dia:
-                      <input
-                        type="date"
-                        value={filterDay}
-                        onChange={e => setFilterDay(e.target.value)}
-                        style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #ccc' }}
-                      />
-                    </label>
-                  )}
-
-                  {periodMode === 'month' && (
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
-                      Selecione o mês:
-                      <input
-                        type="month"
-                        value={filterMonth}
-                        onChange={e => setFilterMonth(e.target.value)}
-                        style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #ccc' }}
-                      />
-                    </label>
-                  )}
-
-                  {periodMode === 'year' && (
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
-                      Selecione o ano:
-                      <input
-                        type="number"
-                        min="2020"
-                        max="2099"
-                        value={filterYear}
-                        onChange={e => setFilterYear(e.target.value)}
-                        style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #ccc', width: 100 }}
-                      />
-                    </label>
-                  )}
-                </div>
-              )}
-
-              <div className="stats">
-                <div>
-                  <TrendingUp />
-                  <small>Faturamento (período)</small>
-                  <b>{money(dashboardStats.revenue)}</b>
-                </div>
-                <div>
-                  <ShoppingBag />
-                  <small>Pagamentos / Pedidos</small>
-                  <b>{dashboardStats.count}</b>
-                </div>
-                <div>
-                  <QrCode />
-                  <small>Total em Pix</small>
-                  <b>{money(dashboardStats.pixTotal)}</b>
-                </div>
-                <div>
-                  <CreditCard />
-                  <small>Cartão na loja</small>
-                  <b>{money(dashboardStats.cardTotal)}</b>
-                </div>
-                <div>
-                  <CheckCircle2 />
-                  <small>Ticket médio</small>
-                  <b>{money(dashboardStats.avgTicket)}</b>
-                </div>
-                <div>
-                  <Package />
-                  <small>Itens em estoque</small>
-                  <b>{inventoryTotals.totalStockUnits} un.</b>
-                </div>
-                <div>
-                  <DollarSign />
-                  <small>Valor total em produtos</small>
-                  <b>{money(inventoryTotals.totalStockValue)}</b>
-                </div>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
-              <h3 className="orders-title" style={{ margin: 0 }}>Pagamentos e Pedidos ({filteredOrders.length})</h3>
-            </div>
-
-            {!filteredOrders.length && (
-              <p className="muted" style={{ marginBottom: 20 }}>
-                Nenhum pagamento ou pedido encontrado para o filtro selecionado.
-              </p>
             )}
 
-            {filteredOrders.map(o => (
-              <div className="order" key={o.id} style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', flexWrap: 'wrap', gap: 8 }}>
-                  <div>
-                    <b>#{o.id}</b> — <span>{o.customer?.name || 'Cliente'}</span>{' '}
-                    {o.customer?.phone && <small>({o.customer.phone})</small>}
-                    <div style={{ fontSize: 12, color: '#666' }}>
-                      Data: {o.date}
+            {/* SEÇÃO: VENDAS, PAGAMENTOS E TOTAIS */}
+            {adminSection === 'overview' && (
+              <>
+                <div
+                  style={{
+                    background: '#fff',
+                    border: '1px solid #e6e6ef',
+                    borderRadius: 14,
+                    padding: 'clamp(12px, 2.5vw, 18px)',
+                    marginBottom: 18,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 12
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14 }}>
+                      <Filter size={16} color="#6a1b9a" />
+                      <span>Consulta de Vendas e Pagamentos</span>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {[
+                        { id: 'all', label: 'Todos' },
+                        { id: 'day', label: 'Por Dia' },
+                        { id: 'month', label: 'Por Mês' },
+                        { id: 'year', label: 'Por Ano' }
+                      ].map(tab => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setPeriodMode(tab.id)}
+                          style={{
+                            padding: '6px 12px',
+                            borderRadius: 8,
+                            border: '1px solid #d5d5e0',
+                            background: periodMode === tab.id ? '#6a1b9a' : '#f8f8fc',
+                            color: periodMode === tab.id ? '#fff' : '#222',
+                            fontWeight: 600,
+                            fontSize: 13,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <b style={{ fontSize: 15 }}>{money(o.total)}</b>
+                  {periodMode !== 'all' && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <Calendar size={16} color="#6a1b9a" />
+                      {periodMode === 'day' && (
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
+                          Selecione o dia:
+                          <input
+                            type="date"
+                            value={filterDay}
+                            onChange={e => setFilterDay(e.target.value)}
+                            style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #ccc' }}
+                          />
+                        </label>
+                      )}
 
-                    <select
-                      value={o.status}
-                      onChange={e => updateOrderStatus(o.id, e.target.value)}
-                      style={{ padding: '5px 8px', borderRadius: 6, border: '1px solid #ccc', fontWeight: 600, fontSize: 12 }}
-                    >
-                      <option value="Aguardando Pix">Aguardando Pix</option>
-                      <option value="Pix Pago - Separado">Pix Pago - Separado</option>
-                      <option value="Separado (Pagar na loja)">Separado (Pagar na loja)</option>
-                      <option value="Pago na Loja - Concluído">Pago na Loja - Concluído</option>
-                      <option value="Cancelado">Cancelado</option>
-                    </select>
+                      {periodMode === 'month' && (
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
+                          Selecione o mês:
+                          <input
+                            type="month"
+                            value={filterMonth}
+                            onChange={e => setFilterMonth(e.target.value)}
+                            style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #ccc' }}
+                          />
+                        </label>
+                      )}
 
-                    <button
-                      type="button"
-                      onClick={() => setEditingPayment(o)}
-                      title="Editar pagamento"
-                      style={{
-                        padding: '5px 9px',
-                        borderRadius: 6,
-                        border: '1px solid #ccc',
-                        background: '#fff',
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4,
-                        fontSize: 12,
-                        fontWeight: 600
-                      }}
-                    >
-                      <Pencil size={13} /> Editar
-                    </button>
+                      {periodMode === 'year' && (
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
+                          Selecione o ano:
+                          <input
+                            type="number"
+                            min="2020"
+                            max="2099"
+                            value={filterYear}
+                            onChange={e => setFilterYear(e.target.value)}
+                            style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #ccc', width: 100 }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  )}
 
-                    <button
-                      type="button"
-                      className="danger"
-                      onClick={() => handleDeletePayment(o)}
-                      title="Excluir pagamento"
-                      style={{
-                        padding: '5px 9px',
-                        borderRadius: 6,
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4,
-                        fontSize: 12,
-                        fontWeight: 600
-                      }}
-                    >
-                      <Trash2 size={13} /> Excluir
-                    </button>
+                  <div className="stats">
+                    <div>
+                      <TrendingUp />
+                      <small>Faturamento (período)</small>
+                      <b>{money(dashboardStats.revenue)}</b>
+                    </div>
+                    <div>
+                      <ShoppingBag />
+                      <small>Pagamentos / Pedidos</small>
+                      <b>{dashboardStats.count}</b>
+                    </div>
+                    <div>
+                      <QrCode />
+                      <small>Total em Pix</small>
+                      <b>{money(dashboardStats.pixTotal)}</b>
+                    </div>
+                    <div>
+                      <CreditCard />
+                      <small>Cartão na loja</small>
+                      <b>{money(dashboardStats.cardTotal)}</b>
+                    </div>
+                    <div>
+                      <CheckCircle2 />
+                      <small>Ticket médio</small>
+                      <b>{money(dashboardStats.avgTicket)}</b>
+                    </div>
+                    <div>
+                      <Package />
+                      <small>Itens em estoque</small>
+                      <b>{inventoryTotals.totalStockUnits} un.</b>
+                    </div>
+                    <div>
+                      <DollarSign />
+                      <small>Valor total em produtos</small>
+                      <b>{money(inventoryTotals.totalStockValue)}</b>
+                    </div>
                   </div>
                 </div>
 
-                <small style={{ color: '#555' }}>
-                  Pagamento: <b>{o.paymentMethod === 'pix' ? 'Pix' : 'Cartão na loja'}</b> • Itens:{' '}
-                  {(o.items || []).map(i => `${i.qty}x ${i.name} (${i.color}/${i.size})`).join(', ')}
-                  {o.note ? ` • Obs: ${o.note}` : ''}
-                </small>
-              </div>
-            ))}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+                  <h3 className="orders-title" style={{ margin: 0 }}>Pagamentos e Pedidos ({filteredOrders.length})</h3>
+                </div>
 
-            <div className="table-head" style={{ flexWrap: 'wrap', gap: 8 }}>
-              <h3>Produtos cadastrados</h3>
-              <span>
-                {products.length} produtos • {inventoryTotals.totalStockUnits} un. • Total em estoque: <b>{money(inventoryTotals.totalStockValue)}</b>
-              </span>
-            </div>
-            <div className="admin-list">
-              {products.map(p => (
-                <div className="admin-row" key={p.id}>
-                  <span className="row-emoji" style={{ width: 44, height: 44, borderRadius: 8, overflow: 'hidden', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <ProductVisual item={p} />
-                  </span>
-                  <div className="row-name">
-                    <b>{p.name}</b>
-                    <small>
-                      {p.category} • Estoque: {p.stock} un. • Subtotal: <b>{money(Number(p.price || 0) * Number(p.stock || 0))}</b>
+                {!filteredOrders.length && (
+                  <p className="muted" style={{ marginBottom: 20 }}>
+                    Nenhum pagamento ou pedido encontrado para o filtro selecionado.
+                  </p>
+                )}
+
+                {filteredOrders.map(o => (
+                  <div className="order" key={o.id} style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', flexWrap: 'wrap', gap: 8 }}>
+                      <div>
+                        <b>#{o.id}</b> — <span>{o.customer?.name || 'Cliente'}</span>{' '}
+                        {o.customer?.phone && <small>({o.customer.phone})</small>}
+                        <div style={{ fontSize: 12, color: '#666' }}>
+                          Data: {o.date}
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <b style={{ fontSize: 15 }}>{money(o.total)}</b>
+
+                        <select
+                          value={o.status}
+                          onChange={e => updateOrderStatus(o.id, e.target.value)}
+                          style={{ padding: '5px 8px', borderRadius: 6, border: '1px solid #ccc', fontWeight: 600, fontSize: 12 }}
+                        >
+                          <option value="Aguardando Pix">Aguardando Pix</option>
+                          <option value="Pix Pago - Separado">Pix Pago - Separado</option>
+                          <option value="Separado (Pagar na loja)">Separado (Pagar na loja)</option>
+                          <option value="Pago na Loja - Concluído">Pago na Loja - Concluído</option>
+                          <option value="Cancelado">Cancelado</option>
+                        </select>
+
+                        <button
+                          type="button"
+                          onClick={() => setEditingPayment(o)}
+                          title="Editar pagamento"
+                          style={{
+                            padding: '5px 9px',
+                            borderRadius: 6,
+                            border: '1px solid #ccc',
+                            background: '#fff',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            fontSize: 12,
+                            fontWeight: 600
+                          }}
+                        >
+                          <Pencil size={13} /> Editar
+                        </button>
+
+                        <button
+                          type="button"
+                          className="danger"
+                          onClick={() => handleDeletePayment(o)}
+                          title="Excluir pagamento"
+                          style={{
+                            padding: '5px 9px',
+                            borderRadius: 6,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            fontSize: 12,
+                            fontWeight: 600
+                          }}
+                        >
+                          <Trash2 size={13} /> Excluir
+                        </button>
+                      </div>
+                    </div>
+
+                    <small style={{ color: '#555' }}>
+                      Pagamento: <b>{o.paymentMethod === 'pix' ? 'Pix' : 'Cartão na loja'}</b> • Itens:{' '}
+                      {(o.items || []).map(i => `${i.qty}x ${i.name} (${i.color}/${i.size})`).join(', ')}
+                      {o.note ? ` • Obs: ${o.note}` : ''}
                     </small>
                   </div>
-                  <b>{money(p.price)}</b>
-                  <button onClick={() => setEditing(p)}>Editar</button>
-                  <button className="danger" onClick={() => setProducts(ps => ps.filter(x => x.id !== p.id))}>Excluir</button>
+                ))}
+              </>
+            )}
+
+            {/* SEÇÃO: PRODUTOS CADASTRADOS */}
+            {(adminSection === 'overview' || adminSection === 'products') && (
+              <>
+                <div className="table-head" style={{ flexWrap: 'wrap', gap: 8 }}>
+                  <h3>Produtos cadastrados</h3>
+                  <span>
+                    {products.length} produtos • {inventoryTotals.totalStockUnits} un. • Total em estoque: <b>{money(inventoryTotals.totalStockValue)}</b>
+                  </span>
                 </div>
-              ))}
-            </div>
+                <div className="admin-list">
+                  {products.map(p => (
+                    <div className="admin-row" key={p.id}>
+                      <span className="row-emoji" style={{ width: 44, height: 44, borderRadius: 8, overflow: 'hidden', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <ProductVisual item={p} />
+                      </span>
+                      <div className="row-name">
+                        <b>{p.name}</b>
+                        <small>
+                          {p.category} • Estoque: {p.stock} un. • Subtotal: <b>{money(Number(p.price || 0) * Number(p.stock || 0))}</b>
+                        </small>
+                      </div>
+                      <b>{money(p.price)}</b>
+                      <button onClick={() => setEditing(p)}>Editar</button>
+                      <button className="danger" onClick={() => setProducts(ps => ps.filter(x => x.id !== p.id))}>Excluir</button>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </section>
         </main>
       )}
@@ -2383,7 +2491,7 @@ function App() {
         </div>
       )}
 
-      {/* MODAL PÓS-COMPRA: PIX COPIA E COLA OU AVISO DE SEPARADO */}
+      {/* MODAL PÓS-COMPRA 100% NO SITE (PIX COPIA E COLA OU SEPARADO PARA PAGAR NA LOJA) */}
       {activeOrderModal && (
         <div className="modal-bg" onClick={() => setActiveOrderModal(null)} style={{ padding: 12 }}>
           <div className="modal" onClick={e => e.stopPropagation()} style={{ width: 'min(100%, 440px)', maxHeight: '92dvh', overflowY: 'auto' }}>
@@ -2397,7 +2505,7 @@ function App() {
             {activeOrderModal.paymentMethod === 'pix' ? (
               <>
                 <p style={{ fontSize: 14, color: '#444' }}>
-                  Pix gerado para <b>{STORE_CONFIG.pixKey}</b>. Copie o código <b>Pix Copia e Cola</b> abaixo para pagar no seu banco. Se desejar, você pode enviar o comprovante pelo WhatsApp.
+                  Pix gerado no site para a chave <b>{STORE_CONFIG.pixKey}</b>. Copie o código <b>Pix Copia e Cola</b> abaixo para pagar no aplicativo do seu banco.
                 </p>
 
                 <div style={{ background: '#f5f6fa', padding: 12, borderRadius: 10, border: '1px solid #e0e0e0', margin: '12px 0' }}>
@@ -2420,69 +2528,38 @@ function App() {
                     {copiedPix ? <><Check size={16} /> Código Pix copiado!</> : <><Copy size={16} /> Copiar código Pix</>}
                   </button>
                 </div>
-
-                <a
-                  href={buildWhatsAppUrl(activeOrderModal)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="add-btn"
-                  style={{
-                    background: '#25D366',
-                    color: '#fff',
-                    textDecoration: 'none',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 8,
-                    marginTop: 8,
-                    width: '100%'
-                  }}
-                >
-                  <MessageCircle size={17} />
-                  Enviar comprovante no WhatsApp (opcional)
-                </a>
               </>
             ) : (
               <>
                 <div style={{ background: '#e8f5e9', padding: 14, borderRadius: 10, border: '1px solid #c8e6c9', margin: '12px 0' }}>
                   <b style={{ color: '#1b5e20', display: 'block', marginBottom: 4 }}>
-                    ✓ Pedido marcado como SEPARADO!
+                    ✓ Pedido registrado e SEPARADO no site!
                   </b>
                   <p style={{ margin: 0, fontSize: 14, color: '#2e7d32' }}>
-                    Suas peças já foram separadas no estoque. Basta comparecer à loja para pagar no cartão ({money(activeOrderModal.total)}) e retirar.
+                    Suas peças já foram separadas no estoque. Compareça à loja para realizar o pagamento no cartão ({money(activeOrderModal.total)}) e retirar seu pedido #{activeOrderModal.id}.
                   </p>
                 </div>
-
-                <a
-                  href={buildWhatsAppUrl(activeOrderModal)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="primary full"
-                  style={{
-                    background: '#25D366',
-                    color: '#fff',
-                    textDecoration: 'none',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 8,
-                    marginTop: 10
-                  }}
-                >
-                  <MessageCircle size={18} />
-                  Avisar no WhatsApp da loja
-                </a>
               </>
             )}
 
-            <button
-              type="button"
-              className="text-btn"
-              onClick={() => { setActiveOrderModal(null); setView('orders'); }}
-              style={{ width: '100%', marginTop: 8 }}
-            >
-              Ver meus pedidos
-            </button>
+            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+              <button
+                type="button"
+                className="add-btn"
+                onClick={() => { setActiveOrderModal(null); setView('orders'); }}
+                style={{ flex: 1, marginTop: 0 }}
+              >
+                Ver meus pedidos
+              </button>
+              <button
+                type="button"
+                className="primary"
+                onClick={() => { setActiveOrderModal(null); setView('store'); }}
+                style={{ flex: 1 }}
+              >
+                Continuar comprando
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -2518,7 +2595,7 @@ function App() {
             {cart.length > 0 && (
               <div style={{ margin: '14px 0', padding: 12, background: '#f8f8fb', borderRadius: 10, border: '1px solid #ececf2' }}>
                 <small style={{ fontWeight: 700, display: 'block', marginBottom: 8, color: '#444' }}>
-                  COMO DESEJA PAGAR?
+                  COMO DESEJA PAGAR NO SITE?
                 </small>
 
                 <label
@@ -2544,7 +2621,7 @@ function App() {
                   <QrCode size={18} color="#6a1b9a" />
                   <div>
                     <b style={{ display: 'block', fontSize: 13 }}>Pix ({STORE_CONFIG.pixKey})</b>
-                    <small style={{ color: '#666' }}>Gera o código Pix aqui; envie comprovante só se quiser</small>
+                    <small style={{ color: '#666' }}>Gera o código Pix Copia e Cola direto aqui no site</small>
                   </div>
                 </label>
 
@@ -2570,7 +2647,7 @@ function App() {
                   <CreditCard size={18} color="#6a1b9a" />
                   <div>
                     <b style={{ display: 'block', fontSize: 13 }}>Cartão (Pagar na loja)</b>
-                    <small style={{ color: '#666' }}>Deixa o pedido separado para retirada</small>
+                    <small style={{ color: '#666' }}>Registra e separa o pedido no site para retirada</small>
                   </div>
                 </label>
               </div>
@@ -2581,7 +2658,7 @@ function App() {
               <b>{money(total)}</b>
             </div>
             <button className="primary full" disabled={!cart.length} onClick={checkout}>
-              {paymentMethod === 'pix' ? 'Gerar código Pix' : 'Separar pedido na loja'}
+              {paymentMethod === 'pix' ? 'Finalizar no site (Gerar Pix)' : 'Finalizar no site (Separar pedido)'}
             </button>
           </aside>
         </div>
